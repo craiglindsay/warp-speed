@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Warp speed</title>
+    <meta
+      name="description"
+      content="First-person flight between generated space scenes, with a different warp effect on every jump."
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="stylesheet" href="page.css" />
+  </head>
+  <body>
+    <canvas id="c" aria-label="First-person flight through generated space scenes"></canvas>
+    <div class="fx" id="fx" aria-live="off">
+      <b id="fn">Plotting a course</b><span id="fa">Compiling shaders</span>
+    </div>
+    <div class="place" id="place">
+      <h1 id="pn"></h1>
+      <p id="pr"></p>
+      <p id="pd"></p>
+    </div>
+    <div class="hud" id="hud" hidden></div>
+    <form class="dock" id="dock" aria-label="Flight controls">
+      <label>Warp<select id="warp"></select></label><label>Way in<select id="enter"></select></label
+      ><label>Way out<select id="exit"></select></label
+      ><label
+        >Flight<select id="flight">
+          <option value="random">Random</option>
+          <option value="steady">Constant speed</option>
+          <option value="build">Slowly building speed</option>
+          <option value="twist">Twisting</option>
+          <option value="both">Twisting, building speed</option>
+        </select></label
+      ><label>Destination<select id="kind"></select></label>
+      <label
+        >Time at each stop<select id="hold">
+          <option value="8">8 seconds</option>
+          <option value="16" selected>16 seconds</option>
+          <option value="30">30 seconds</option>
+          <option value="60">60 seconds</option>
+          <option value="1e9">Until I leave</option>
+        </select></label
+      >
+      <label
+        >Quality<select id="qual">
+          <option value="auto">Auto, holds 60 fps</option>
+          <option value="ultra">Ultra, up to 1440p</option>
+          <option value="high">High, up to 1080p</option>
+          <option value="low">Low</option>
+        </select></label
+      >
+      <div class="btns">
+        <button type="button" id="th" aria-pressed="false">Timings</button
+        ><button type="button" id="tm" aria-pressed="false">Reduced motion</button
+        ><button type="submit" class="go" id="go">Engage</button>
+        <details id="cr"><summary>Credits</summary></details>
+      </div>
+    </form>
+    <script src="src/shaders.js"></script>
+    <script src="src/warps.js"></script>
+    <script src="src/world.js"></script>
+    <script src="src/objects.js"></script>
+    <script src="src/engine.js"></script>
+    <script src="src/page.js"></script>
+  </body>
+</html>

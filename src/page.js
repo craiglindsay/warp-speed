@@ -1,0 +1,167 @@
+/* The page around the engine: menus, labels, timings and keys. Nothing here knows how a scene is drawn. */
+(function () {
+  const $ = (i) => document.getElementById(i);
+  const fill = (el, l) => {
+    for (const [v, t] of [['random', 'Random'], ...l]) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = t;
+      el.append(o);
+    }
+  };
+  fill(
+    $('warp'),
+    WARPS.map((w) => [w.id, w.name]),
+  );
+  for (const k of ['enter', 'exit'])
+    fill(
+      $(k),
+      Object.entries(TRANSITIONS).map(([k, v]) => [k, v.name]),
+    );
+  fill(
+    $('kind'),
+    WORLDGEN.KINDS.map((k) => [k[0], k[1]]),
+  );
+  for (const w of WARPS)
+    if (w.credit) {
+      const p = document.createElement('p'),
+        a = document.createElement('a');
+      a.href = w.credit.url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.textContent = w.credit.what;
+      p.append(a);
+      $('cr').append(p);
+    }
+  const label = (w) => {
+    $('pn').textContent = w.name;
+    $('pr').textContent = w.region;
+    $('pd').textContent = w.desc[0].toUpperCase() + w.desc.slice(1);
+    $('place').classList.add('on');
+  };
+  const test = /[#]test$/.test(location.hash);
+  const E = WarpEngine.create($('c'), {
+    full: test,
+    onLost() {
+      $('fn').textContent = 'Graphics were reset';
+      $('fa').textContent = 'Reloading when the browser allows it';
+      $('c').addEventListener('webglcontextrestored', () => location.reload(), { once: true });
+    },
+    onPhase(p, s) {
+      if (p === 'warp' || p === 'enter') {
+        $('fn').textContent =
+          s.warp.name +
+          ({ twist: ', twisting', build: ', building speed', both: ', twisting, building speed' }[
+            s.flight
+          ] || '');
+        $('fa').textContent = 'after ' + s.warp.after;
+      }
+      if (p === 'enter' || p === 'warp' || p === 'fadeOut') $('place').classList.remove('on');
+      /* named on arrival: once the way out has mostly cleared, not over the streaks */
+      if (p === 'loc' || p === 'fadeIn') {
+        label(s.world);
+        if (p === 'loc') {
+          $('fn').textContent = '';
+          $('fa').textContent = '';
+        }
+      }
+    },
+  });
+  if (!E) {
+    $('dock').hidden = true;
+    $('place').hidden = true;
+    const m = document.createElement('div');
+    m.className = 'msg';
+    m.textContent = 'This page needs WebGL 2, which this browser or device does not offer.';
+    document.body.append(m);
+    return;
+  }
+  window.warp = E;
+  window.warpLabel = label;
+  new ResizeObserver(() =>
+    document.documentElement.style.setProperty('--dock', $('dock').offsetHeight + 'px'),
+  ).observe($('dock'));
+  const rm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const apply = () => {
+    for (const k of ['warp', 'enter', 'exit', 'flight', 'kind']) E.cfg[k] = $(k).value;
+    E.cfg.hold = +$('hold').value;
+  };
+  const motion = (v) => {
+    E.cfg.reduce = v;
+    $('tm').setAttribute('aria-pressed', v);
+    const s = E.st;
+    if (s.phase === 'enter' || s.phase === 'exit') s.phase = 'loc';
+  };
+  motion(rm);
+  for (const k of ['warp', 'enter', 'exit', 'flight', 'kind', 'hold'])
+    $(k).addEventListener('change', apply);
+  $('qual').addEventListener('change', () => E.setQuality($('qual').value));
+  $('dock').addEventListener('submit', (e) => {
+    e.preventDefault();
+    E.engage();
+  });
+  const tog = (b, el) => {
+    const v = $(el).hidden;
+    $(el).hidden = !v;
+    $(b).setAttribute('aria-pressed', v);
+  };
+  $('th').onclick = () => tog('th', 'hud');
+  $('tm').onclick = () => motion(!E.cfg.reduce);
+  let idle;
+  const wake = () => {
+    document.body.classList.remove('idle');
+    clearTimeout(idle);
+    idle = setTimeout(() => document.body.classList.add('idle'), 4500);
+  };
+  for (const e of ['pointermove', 'pointerdown', 'keydown']) addEventListener(e, wake);
+  wake();
+  addEventListener('keydown', (e) => {
+    if (e.target.closest && e.target.closest('select,button')) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      E.engage();
+    } else if (e.key === 't') tog('th', 'hud');
+  });
+  setInterval(() => {
+    if ($('hud').hidden) return;
+    const p = E.perf,
+      r = E.res();
+    $('hud').replaceChildren();
+    const b = document.createElement('b');
+    b.textContent = (1000 / p.ms).toFixed(0) + ' fps';
+    $('hud').append(b);
+    for (const t of [
+      'frame ' + p.ms.toFixed(1) + ' ms, p95 ' + E.p95().toFixed(1),
+      'GPU ' +
+        (p.gpu == null ? 'timer not available' : p.gpu.toFixed(1) + ' ms') +
+        ', CPU ' +
+        p.cpu.toFixed(1) +
+        ' ms',
+      'rendering ' + r[0] + ' x ' + r[1] + ' to ' + r[2] + ' x ' + r[3],
+      E.soft ? 'software renderer: timings are not representative' : E.gpu,
+    ]) {
+      const d = document.createElement('div');
+      d.textContent = t;
+      $('hud').append(d);
+    }
+  }, 400);
+  /* the choices are kept in this browser only. A stored value that no longer exists is ignored */
+  const ids = ['warp', 'enter', 'exit', 'kind', 'hold', 'qual', 'flight'],
+    KEY = 'warp-speed';
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) || '{}');
+    for (const k of ids) if ([...$(k).options].some((o) => o.value === v[k])) $(k).value = v[k];
+  } catch {}
+  for (const k of ids)
+    $(k).addEventListener('change', () => {
+      try {
+        localStorage.setItem(
+          KEY,
+          JSON.stringify(Object.fromEntries(ids.map((k) => [k, $(k).value]))),
+        );
+      } catch {}
+    });
+  apply();
+  if ($('qual').value !== 'auto') E.setQuality($('qual').value);
+  if (!test) E.start();
+})();

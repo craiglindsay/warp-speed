@@ -1,0 +1,54 @@
+# Warp speed
+
+First-person flight through generated space scenes, with a different warp effect on every jump. Raw WebGL2, no libraries, no build step, no network requests.
+
+**To run it, open `index.html` in a browser.** A static file server works too.
+
+## What it does
+
+- 16 warp effects, 7 transitions that each run both into and out of warp, and 41 kinds of destination. Every destination is generated from a seed, so two visits to the same kind of place differ.
+- The next place is built while the warp is on screen, so arriving costs texture reads instead of noise.
+- On Auto quality the render resolution moves between 40% and 100% to hold 60 fps.
+- With the system's reduced motion setting on, there is no flight: scenes are still and cross-fade.
+
+## Controls
+
+| Input | Effect |
+|---|---|
+| Space | Engage, or leave warp early |
+| t | Show or hide timings |
+| Bar at the bottom | Pick the warp, way in, way out, flight, destination, time at each stop and quality |
+
+The bar hides after 4.5 seconds without input. Choices are kept in this browser.
+
+## Files
+
+| File | Contents |
+|---|---|
+| `src/shaders.js` | GLSL for skies, planets, suns, rocks, nebulas, light shafts, transitions, bloom and tone mapping |
+| `src/warps.js` | The warp effects. Add one by adding an object to the list |
+| `src/world.js` | The destination generator. Pure data, no GL |
+| `src/objects.js` | Set pieces such as stations, gates and the wormhole, each its own shader |
+| `src/engine.js` | Renderer, director, resolution control |
+| `src/page.js`, `page.css` | The page around it |
+
+Two rules to keep when changing effects: we fly forward, so everything grows outward from the centre, and no patch of screen may flash faster than 3 times a second.
+
+## Checks
+
+```
+npm test          # generator, catalogue and exporter. Node 20 or newer, nothing to install
+npm run format    # prettier
+```
+
+## Using the engine elsewhere
+
+```
+node tools/export-esm.mjs <directory>
+```
+
+This writes the five engine files as ES modules. Change the engine here and export again; do not edit the exported copies.
+
+## Third-party work
+
+See `THIRD-PARTY-NOTICES.md`.

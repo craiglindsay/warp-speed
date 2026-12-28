@@ -1,0 +1,14 @@
+{
+  "name": "warp-speed",
+  "version": "1.0.0",
+  "private": true,
+  "description": "First-person flight between generated space scenes, in raw WebGL2.",
+  "scripts": {
+    "test": "node --test",
+    "format": "npx --yes prettier@3 --write .",
+    "export:esm": "node tools/export-esm.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
