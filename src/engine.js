@@ -1391,6 +1391,8 @@
         v = fl ? fl.v : 1;
       into(T.warp);
       gl.disable(gl.BLEND);
+      /* which way everything in this warp turns */
+      const hand = (fl && fl.hand) || Math.sign(tw[0]) || w.spin || 1;
       const fo = focusOf(w, t);
       use(warpP[w.id], {
         uRes: [W, H],
@@ -1400,6 +1402,7 @@
         uHue: hue,
         uSeed: seed,
         uTw: tw,
+        uHand: hand,
         uNoise: noise,
         ...(w.path ? w.path(t, age, seed, bend) : {}),
       });
@@ -1407,7 +1410,7 @@
       const k = w.trail;
       if (k && ready(P.trail)) {
         /* a tighter spiral needs more pieces to stay a curve */
-        const seg = tw[0] || tw[1] ? Math.ceil(28 * Math.max(1, Math.abs(tw[0]))) : 1;
+        const seg = k.twist || tw[0] || tw[1] ? Math.ceil(28 * Math.max(1, Math.abs(tw[0]))) : 1;
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE);
         use(P.trail, {
@@ -1420,7 +1423,7 @@
           uWidth: k.width,
           uGain: k.gain * (0.75 + 0.25 * v),
           uSplit: k.split,
-          uTwist: k.twist,
+          uWind: [hand * k.twist, -hand * k.roll * t],
           uInner: k.inner,
           uMode: k.mode,
           uFocus: fo,
@@ -1583,11 +1586,12 @@
       st.acc = ac ? (v0 * R.r(0.45, 0.95)) / cfg.warpDur : 0;
       st.wt = st.seed;
       st.burn = Math.floor(R() * BURN.length);
-      /* how far a twisting warp is wound, either way. 1 is a moderate corkscrew. The vortex turns the way the twist does,
-         unless there is too little twist to see */
+      /* how far a twisting warp is wound, either way. 1 is a moderate corkscrew. The tunnel, its streaks and the vortex all
+         turn the way the twist does */
       st.twist = tw ? R.r(-TWIST, TWIST) : 0;
       const wound = Math.abs(st.twist);
-      st.spin = wound > 0.3 ? Math.sign(st.twist) : w.spin || R.sign();
+      st.spin = Math.sign(st.twist) || w.spin || R.sign();
+      st.fl.hand = st.spin;
       st.twA = st.twist * 0.7;
       st.twR = Math.sign(st.twist) * R.r(0, 0.35) * Math.min(1.5, wound);
     }
@@ -1596,7 +1600,7 @@
       const f = st.fl,
         w = st.phase === 'warp',
         g = w
-          ? (st.g = smooth(0, 2.2, st.t))
+          ? (st.g = smooth(0, 2.2 + 0.5 * Math.abs(st.twist), st.t))
           : st.phase === 'exit'
             ? st.g
             : 0; /* a corkscrew keeps its twist until the picture is gone: unwinding it would reverse the turn */

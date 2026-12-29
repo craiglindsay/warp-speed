@@ -9,21 +9,26 @@
   const PRE =
     WARP_SHADERS.HEAD +
     `
-uniform vec2 uRes,uFocus,uTw;uniform float uT,uAge,uHue,uSeed;uniform sampler3D uNoise;out vec4 o;
+uniform vec2 uRes,uFocus,uTw;uniform float uT,uAge,uHue,uSeed,uHand;uniform sampler3D uNoise;out vec4 o;
 float N(vec3 p){return texture(uNoise,p).r;}
 float F(vec3 p){vec4 a=texture(uNoise,p),b=texture(uNoise,p*2.07+.37);return a.r*.6+b.g*.28+texture(uNoise,p*4.3+.11).a*.12;}
 vec3 hue(float h){return clamp(abs(fract(h+vec3(0.,.667,.333))*6.-3.)-1.,0.,1.);}
 vec3 shift(vec3 c,float a){vec3 k=vec3(.57735);float s=sin(a),q=cos(a);return max(c*q+cross(k,c)*s+k*dot(k,c)*(1.-q),0.);}
 mat2 rot(float a){float s=sin(a),c=cos(a);return mat2(c,s,-s,c);}
+/* A tunnel wall wound by k per unit of depth and rolling at w. Whatever rushes past turns the same way as the roll, and
+   uHand is that way: 1 clockwise on screen, -1 the other. The streaks use the same rule, see twist and roll below */
+mat2 wind(float z,float k,float w){return rot(uHand*(uT*w-z*k));}
 `;
   const POST = `
 void main(){vec2 p=((gl_FragCoord.xy/uRes)*2.-1.)*vec2(uRes.x/uRes.y,1.)-uFocus;
- /* corkscrew: turn by angle against log radius, so straight streaks become spirals. x twist, y roll */
- if(uTw!=vec2(0.))p=rot(uTw.x*log(length(p)+.25)+uTw.y)*p;vec3 c=max(shift(warp(p),uHue),0.);float l=max(c.r,max(c.g,c.b));o=vec4(c*l/(l+.20)*.92,1.);}
+ /* corkscrew: turn by angle against log radius, so straight streaks become spirals. x twist, y roll. The eye stays
+    still, so while the twist builds up nothing turns backwards */
+ if(uTw!=vec2(0.))p=rot(uTw.x*log(length(p)*4.+1.)+uTw.y)*p;vec3 c=max(shift(warp(p),uHue),0.);float l=max(c.r,max(c.g,c.b));o=vec4(c*l/(l+.20)*.92,1.);}
 `;
+  /* twist and roll wind the streaks like the wall behind them: twist is the wall's k times the R of its z = R/(r + e) */
   const T = (mode, n, speed, len, width, gain, extra) =>
     Object.assign(
-      { mode, n, speed, len, width, gain, split: 0, twist: 0, inner: 0.1 },
+      { mode, n, speed, len, width, gain, split: 0, twist: 0, roll: 0, inner: 0.1 },
       extra || {},
     );
 
@@ -140,11 +145,11 @@ void main(){vec2 p=((gl_FragCoord.xy/uRes)*2.-1.)*vec2(uRes.x/uRes.y,1.)-uFocus;
       name: 'Contrail tunnel',
       after: 'Star Trek Into Darkness',
       hue: 0.22,
-      trail: T(5, 700, 1.25, 0.22, 0.004, 1.8, { twist: 0.5, inner: 0.06 }),
+      trail: T(5, 700, 1.25, 0.22, 0.004, 1.8, { twist: 0.144, roll: 0.12, inner: 0.06 }),
       tint: [0.6, 0.82, 1],
       enter: ['snap', 'tunnel'],
       exit: ['snap', 'tunnel'],
-      src: `vec3 warp(vec2 p){p+=.05*vec2(sin(uT*.9),cos(uT*.7));float r=length(p);float z=.32/(r+.03);vec2 d=rot(.45*z+uT*.12)*(p/max(r,1e-3));
+      src: `vec3 warp(vec2 p){float r=length(p);float z=.32/(r+.03);vec2 d=wind(z,.45,.12)*(p/max(r,1e-3));
   float a=N(vec3(d*1.2,z*.35+uT*.75)),b=texture(uNoise,vec3(d*4.2,z*.16+uT*.95)).g,c0=texture(uNoise,vec3(d*11.,z*.08+uT*.8)).g;
   float f=pow(clamp(a*.75+b*.48-.12,0.,1.2),3.4),h=pow(clamp(b*.5+c0*.62,0.,1.2),7.);float m=smoothstep(.02,.35,r);
   vec3 c=vec3(.003,.020,.08)*(.4+a)+vec3(.02,.20,.85)*f*1.15*m+vec3(.50,.80,1.)*h*1.9*m;
@@ -207,11 +212,11 @@ void main(){vec2 p=((gl_FragCoord.xy/uRes)*2.-1.)*vec2(uRes.x/uRes.y,1.)-uFocus;
       name: 'Slipstream',
       after: 'Voyager, Prodigy',
       hue: 0.25,
-      trail: T(5, 260, 0.8, 0.4, 0.005, 0.8, { twist: 0.35 }),
+      trail: T(5, 260, 0.8, 0.4, 0.005, 0.8, { twist: 0.118, roll: 0.16 }),
       tint: [0.5, 0.95, 1],
       enter: ['vortex', 'tunnel'],
       exit: ['tunnel', 'vortex'],
-      src: `vec3 warp(vec2 p){float r0=length(p);vec2 b=vec2(sin(uT*.6+.5/(r0+.2)),cos(uT*.47+.4/(r0+.2)))*.13;p-=b*smoothstep(1.4,0.,r0);float r=length(p);float z=.42/(r+.04);vec2 d=rot(z*.28+uT*.16)*(p/max(r,1e-3));
+      src: `vec3 warp(vec2 p){float r0=length(p);vec2 b=vec2(sin(uT*.6+.5/(r0+.2)),cos(uT*.47+.4/(r0+.2)))*.13;p-=b*smoothstep(1.4,0.,r0);float r=length(p);float z=.42/(r+.04);vec2 d=wind(z,.28,.16)*(p/max(r,1e-3));
   vec3 q=vec3(d*.55,z*.30+uT*.42);float w=N(q*1.4+.3)-.5;float a=F(q+w*.22);float rg=1.-abs(a*2.-1.)*1.6;rg=pow(clamp(rg,0.,1.),5.);
   float fi=pow(texture(uNoise,vec3(d*3.3,z*.12+uT*.55)+w*.1).g,4.);vec3 c=mix(vec3(.003,.03,.10),vec3(.01,.30,.52),smoothstep(.3,.75,a));
   c*=.6;c+=vec3(.06,.62,.90)*rg*.8+vec3(.35,.85,1.)*fi*.75*smoothstep(.45,.7,a);c*=smoothstep(2.6,.4,z*.35)*(.35+.8*smoothstep(0.,1.1,r));
@@ -242,7 +247,7 @@ void main(){vec2 p=((gl_FragCoord.xy/uRes)*2.-1.)*vec2(uRes.x/uRes.y,1.)-uFocus;
       name: 'Storm conduit',
       after: 'Voyager, transwarp and subspace corridors',
       hue: 0.75,
-      trail: T(0, 200, 0.34, 0.26, 0.0028, 0.7, { inner: 0.25 }),
+      trail: T(0, 200, 0.34, 0.26, 0.0028, 0.7, { twist: 0.09, roll: 0.07, inner: 0.25 }),
       tint: [0.55, 0.72, 1],
       enter: ['vortex', 'vortex', 'tunnel'],
       exit: ['vortex', 'tunnel'],
@@ -252,7 +257,7 @@ void main(){vec2 p=((gl_FragCoord.xy/uRes)*2.-1.)*vec2(uRes.x/uRes.y,1.)-uFocus;
  vec3 warp(vec2 p){p+=.07*vec2(sin(uT*.6),cos(uT*.47))*exp(-length(p)*1.6);float r=length(p);vec2 d=p/max(r,1e-3);vec3 c=vec3(0.);float T=1.;float px=uT*.30;
   vec4 st[3];for(int k=0;k<3;k++){float fk=float(k),P=1.9+.5*fk,x=uT/P+fk*.41,n=floor(x),s=(x-n)*P-.12;float h=hh(n+fk*37.+floor(uSeed)),e=clamp(s/.05,0.,1.)*exp(-max(s-.05,0.)*3.6);float s2=s-.36;e+=step(.45,h)*.6*clamp(s2/.05,0.,1.)*exp(-max(s2-.05,0.)*4.);
     float an=h*TAU*3.;st[k]=vec4(cos(an),sin(an),.16+.30*hh(n*1.7+fk*11.)+.30*((n-fk*.41)*P),e*step(.12,hh(n*3.1+fk*5.)));}
-  for(int i=0;i<5;i++){float fi=float(i),R=.62-.085*fi;float z=R/(r+.05);float s=z*.30+px;vec2 e=rot(z*.16+uT*.07+fi*1.3)*d;vec3 q=vec3(e*(.40-.03*fi),s*1.05+fi*.27);
+  for(int i=0;i<5;i++){float fi=float(i),R=.62-.085*fi;float z=R/(r+.05);float s=z*.30+px;vec2 e=wind(z,.16,.07)*rot(fi*1.3)*d;vec3 q=vec3(e*(.40-.03*fi),s*1.05+fi*.27);
     vec3 w=texture(uNoise,q*.9+.2).rga-.5;vec3 qw=q+w*vec3(.26,.26,.20);float n=texture(uNoise,qw).r*.62+texture(uNoise,qw*2.1+.37).g*.30+texture(uNoise,qw*4.6+.11).a*.13*smoothstep(4.,1.,z);
     float far=smoothstep(4.6,1.2,z);float a=smoothstep(.49,.68,n)*far;
     float up=texture(uNoise,qw+vec3(-e*.06,.04)).r*.62+texture(uNoise,qw*2.1+.37+vec3(-e*.06,.04)).g*.30+.065;float sh=clamp(.30+(n-up)*3.4,0.,1.);
@@ -271,11 +276,11 @@ void main(){vec2 p=((gl_FragCoord.xy/uRes)*2.-1.)*vec2(uRes.x/uRes.y,1.)-uFocus;
       name: 'Hyperspace',
       after: 'Star Wars',
       hue: 0.1,
-      trail: T(5, 520, 1.5, 0.35, 0.005, 1.5, { twist: 0.9, inner: 0.05 }),
+      trail: T(5, 520, 1.5, 0.35, 0.005, 1.5, { twist: 0.126, roll: 0.35, inner: 0.05 }),
       tint: [0.72, 0.86, 1],
       enter: ['snap', 'tunnel'],
       exit: ['snap'],
-      src: `vec3 warp(vec2 p){float r=length(p);float z=.30/(r+.035);vec2 d=rot(z*.42+uT*.35)*(p/max(r,1e-3));
+      src: `vec3 warp(vec2 p){float r=length(p);float z=.30/(r+.035);vec2 d=wind(z,.42,.35)*(p/max(r,1e-3));
   float a=N(vec3(d*.62,z*.55+uT*.85)),b=texture(uNoise,vec3(d*1.7,z*.42+uT*1.15)).g,c0=texture(uNoise,vec3(d*4.6,z*.22+uT*1.3)).g;
   float m=clamp(a*.62+b*.42+c0*.20-.12,0.,1.);float hi=smoothstep(.56,.84,m),md=smoothstep(.38,.68,m);
   vec3 c=mix(vec3(.004,.018,.085),vec3(.03,.17,.62),md);c=mix(c,vec3(.52,.74,1.),hi*hi);c*=.30+.80*smoothstep(0.,1.3,r);
@@ -311,11 +316,11 @@ void main(){vec2 p=((gl_FragCoord.xy/uRes)*2.-1.)*vec2(uRes.x/uRes.y,1.)-uFocus;
       name: 'Gel transit',
       after: 'Galaxy Quest',
       hue: 0.35,
-      trail: T(6, 200, 0.7, 0.3, 0.006, 0.8),
+      trail: T(6, 200, 0.7, 0.3, 0.006, 0.8, { twist: 0.324, roll: 0.5 }),
       tint: [1, 0.6, 0.9],
       enter: ['vortex', 'dissolve'],
       exit: ['vortex', 'dissolve'],
-      src: `vec3 warp(vec2 p){float r=length(p);vec2 w=vec2(N(vec3(p*.35,uT*.12)),N(vec3(p*.35+.5,uT*.12)))-.5;p+=w*.55*smoothstep(0.,.6,r);r=length(p);float z=.36/(r+.05);vec2 d=rot(z*.9+uT*.5)*(p/max(r,1e-3));
+      src: `vec3 warp(vec2 p){float r=length(p);vec2 w=vec2(N(vec3(p*.35,uT*.12)),N(vec3(p*.35+.5,uT*.12)))-.5;p+=w*.55*smoothstep(0.,.6,r);r=length(p);float z=.36/(r+.05);vec2 d=wind(z,.9,.5)*(p/max(r,1e-3));
   float a=F(vec3(d*.5,z*.28+uT*.34));float b=texture(uNoise,vec3(d*1.3,z*.4+uT*.5)).b;vec3 film=.5+.5*cos(TAU*(vec3(0.,.33,.62)+a*2.1+z*.22+uT*.10));
   vec3 c=mix(vec3(.10,.008,.12),vec3(.62,.10,.32),smoothstep(.3,.72,a));c=mix(c,film*vec3(.85,.35,.9),.30);c*=.12+1.15*a*a;
   float cell=smoothstep(.10,.0,abs(b-.62));c+=vec3(1.,.62,.36)*cell*.45*smoothstep(.1,.7,r);c*=.35+.85*smoothstep(0.,1.1,r);

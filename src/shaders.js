@@ -502,19 +502,21 @@ void main(){float r=length(vP);float v=0.;vec3 c=vC.rgb;int k=int(vS.x+.5);float
   const VS_TRAIL =
     HEAD +
     `
-uniform vec2 uRes;uniform float uT,uSpeed,uLen,uWidth,uGain,uSplit,uTwist,uInner;uniform int uMode;uniform float uSeg;uniform vec2 uFocus,uTw;out vec2 vP;
+uniform vec2 uRes;uniform float uT,uSpeed,uLen,uWidth,uGain,uSplit,uInner;uniform vec2 uWind;uniform int uMode;uniform float uSeg;uniform vec2 uFocus,uTw;out vec2 vP;
 /* same corkscrew the backdrop is drawn through, run the other way: see POST in warps.js */
-vec2 cork(vec2 v){float a=-(uTw.x*log(length(v)+.25)+uTw.y);float s=sin(a),c=cos(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}out vec3 vC,vC2;flat out vec2 vS;
+vec2 cork(vec2 v){float a=-(uTw.x*log(length(v)*4.+1.)+uTw.y);float s=sin(a),c=cos(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}out vec3 vC,vC2;flat out vec2 vS;
 uint sc(uint n){n^=n>>16;n*=0x7feb352du;n^=n>>15;n*=0x846ca68bu;return n^(n>>16);}float R(uint n){return float(sc(n)>>8)*(1./16777216.);}
 vec3 hue(float h){return clamp(abs(fract(h+vec3(0.,.667,.333))*6.-3.)-1.,0.,1.);}
 void main(){uint id=uint(gl_InstanceID);float cy=uT*uSpeed*(.55+.9*R(id+49u))+R(id+97u)*7.;float b=floor(cy);uint k=sc(id*0x64923c1du+uint(b)*0x78da12efu);
   float a=R(k)*TAU,z=1.-(cy-b);vec2 d=vec2(cos(a),sin(a));float im=mix(uInner,.62,pow(R(k+1u),1.3))*.2;float ex=uLen*mix(.35,1.5,R(k+2u));
-  float z0=max(z,.012),z1=z+ex;float a1=a+uTwist*(z1-z0);vec2 h=d*im/z0*2.,t=vec2(cos(a1),sin(a1))*im/z1*2.;
+  float z0=max(z,.012),z1=z+ex;vec2 h=d*im/z0*2.,t=d*im/z1*2.;
   if(uSplit>0.){float o=-sign(d.y)*uSplit;h.y+=o;t.y+=o;}
   float hl=min(length(h),6.);h=normalize(h)*hl;vec2 dl=h-t;float len=length(dl);vec2 ax=dl/max(len,1e-5);float near=length(h+t)*.5;
   float px=2./uRes.y;float w=max(uWidth*(.35+1.5*pow(R(k+5u),3.))*(.35+near*.9),px*.8);
   /* one quad when flying straight, a strip of uSeg when twisting so each streak follows the spiral */
-  vec2 c=vec2(float(gl_VertexID>>1)/uSeg,gl_VertexID&1)*2.-1.;vec2 p=(h+t)*.5+ax*c.x*(len*.5+w*2.5)+vec2(-ax.y,ax.x)*c.y*w*2.5;if(uSeg>1.)p=cork(p);
+  vec2 c=vec2(float(gl_VertexID>>1)/uSeg,gl_VertexID&1)*2.-1.;vec2 p=(h+t)*.5+ax*c.x*(len*.5+w*2.5)+vec2(-ax.y,ax.x)*c.y*w*2.5;
+  /* wound like the wall: every point of a streak lies on one curve, and the streak runs along it */
+  if(uWind.x!=0.){float e=max(dot(p,d),0.),q=a+uWind.x/(e+.04)+uWind.y;vec2 g=vec2(cos(q),sin(q));p=g*e+vec2(-g.y,g.x)*c.y*w*2.5;}if(uSeg>1.)p=cork(p);
   gl_Position=vec4((p+uFocus)*vec2(uRes.y/uRes.x,1.),0.,1.);vP=vec2(c.x*(len*.5+w*2.5)/w,c.y*2.5);vS=vec2(len*.5/w,0.);
   float q=R(k+7u),q2=R(k+8u);vec3 A,B;
   if(uMode==0){A=mix(vec3(.75,.86,1.),vec3(1.,.93,.85),q);B=A*vec3(1.2,.55,.35);A*=vec3(.7,.9,1.3);}
@@ -582,7 +584,7 @@ void main(){vec2 u=gl_FragCoord.xy/uRes;vec2 asp=vec2(uRes.x/uRes.y,1.);gAsp=asp
     float rn=r/rmax,po=uInv>.5?e*(.30+.45*e+.25*e*e):e*e*(.60+.40*e),pi_=y*y*(.35+.65*y);float zmo=exp(-3.8*po)*pow(rn+.02,1.6*po),zmi=exp(2.8*pi_)*pow(rn+.02,-.70*pi_);
     vec2 ko=mat2(co,no,-no,co)*q*zmo,ki=mat2(ci,ni,-ni,ci)*q*zmi;
     /* a corkscrew warp hands over its own twist, so on the way out the lanes begin along its streaks */
-    float tw=uInv>.5?uTw.x:0.,sa=an+A+uSpin*(tw*log(r+.25)+uTw.y*uInv)*(1.-smoothstep(.15,.85,e));
+    float tw=uInv>.5?uTw.x:0.,sa=an+A+uSpin*(tw*log(r*4.+1.)+uTw.y*uInv)*(1.-smoothstep(.15,.85,e));
     vec2 sd=vec2(cos(sa),sin(sa));float s2=smoothstep(.24,.76,texture(uNoise,vec3(sd*3.4,.52)).a*.6+texture(uNoise,vec3(sd*1.5,.12)).g*.4);
     float n=texture(uNoise,vec3(sd*.7,r*.5-uT*.25)).r,arms=.5+.5*sin(sa*3.+n*3.);float d=r-R*(.72+.35*arms*n+.25*n+(s2-.5)*.30);
     float in_=smoothstep(.10,-.06,d);vec2 zo=vec2(.80*e*(2.-e)),zi=vec2(-.95*y*(2.-y));vec3 a=vec3(0.),b=vec3(0.);float ch=.004*hump;
