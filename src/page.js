@@ -118,7 +118,9 @@
   /* Full screen. iPhone gives it to video only, so the button is hidden there: the page already fills the window, and
      opened from the Home Screen it has no browser bars. */
   const root = document.documentElement,
-    ask = root.requestFullscreen || root.webkitRequestFullscreen,
+    ask =
+      (document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+      (root.requestFullscreen || root.webkitRequestFullscreen),
     isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
   const full = () => {
     if (!ask) return;

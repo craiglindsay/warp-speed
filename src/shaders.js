@@ -418,30 +418,36 @@ void main(){float D=length(vW);vec3 N=normalize(vN);float e=.045;float h=H(vO);f
    how big a step is safe. Rounded lobes come from inverted cellular noise. Anchoring the first sample to the
    surface itself gives clean edges with no dither to blur away afterwards. */
 uniform vec3 uCam,uC1,uC2,uC3,uL,uSun;uniform float uDen,uCov;uniform vec4 uFl[3];uniform vec3 uFlC;out vec4 o;
-float base(vec3 p){return (texture(uNoise,p*.0088).r-.5)*2.3+(texture(uNoise,p*.0205+.3).r-.5)*.7;}
-float f(vec3 p,float t){vec3 w=(texture(uNoise,p*.019+.6).rga-.5)*7.;float b=base(p+w*.5);
-  float l1=.60-texture(uNoise,(p+w)*.0165).b,l2=.60-texture(uNoise,(p+w*.6)*.041+.4).b,l3=.60-texture(uNoise,p*.097+.7).b;
-  return b+l1*.62+l2*.27+l3*.10*exp(-t*.02)-uCov-1.5*exp(-t*.050);}
+/* Smooth between texels. Plain filtering leaves creases, and the fold below stretches them into bundles of parallel lines. */
+vec4 N(vec3 q){float n=float(textureSize(uNoise,0).x);q=q*n+.5;vec3 i=floor(q),w=q-i;w=w*w*(3.-2.*w);return texture(uNoise,(i+w-.5)/n);}
+float base(vec3 p){return (N(p*.0088).r-.5)*2.3+(texture(uNoise,p*.0205+.3).r-.5)*.7;}
+float f(vec3 p,float t){vec4 q=N(p*.019+.6);vec3 w=(vec3(q.r,q.g,1.-q.r)-.5)*7.;float b=base(p+w*.5);
+  float l1=.60-N((p+w)*.0165).b,l2=.60-N((p+w*.6)*.041+.4).b,l3=.60-texture(uNoise,p*.097+.7).b;
+  return b+l1*.62+l2*.27+l3*.10*exp(-t*.02)*smoothstep(6.,30.,t)-uCov-1.5*exp(-t*.050);}
 /* lamps buried in the cloud: one soft blob per cell of a very coarse lattice, some of them off */
 vec2 lamp(vec3 p){float d=texture(uNoise,p*.0052+.15).b;float on=texture(uNoise,p*.0040+.8).r;return vec2(exp(-d*d*7.)*smoothstep(.40,.60,on),on);}
 void main(){vec2 n=gl_FragCoord.xy/uRes*2.-1.;vec3 rd=normalize(uBasis*vec3(n*uTan,-1.));vec3 cam=vec3(uCam.xy,mod(uCam.z,4000.));
-  vec3 c=vec3(0.);float T=1.;float t=1.5,ft=-1.,tp=t;bool in_=false;float mu=max(dot(rd,uL),0.);
-  for(int i=0;i<44;i++){if(t>135.)break;vec3 p=cam+rd*t;float v=f(p,t);
-    if(!in_){if(v<0.){tp=t;ft=v;t+=clamp(-v*(5.+t*.10),.7+t*.022,9.+t*.05);continue;}
-      t=mix(tp,t,ft/(ft-v));p=cam+rd*t;v=0.;in_=true;}
-    float st=.9+t*.030;if(v<-.02){in_=false;tp=t;ft=v;t+=st;continue;}
-    float d=smoothstep(-.02,.26,v)*.97+.03;
+  vec3 c=vec3(0.),lp=c;float T=1.,t=1.5,ft=-1.,tp=t,st=0.,vp=0.,dp=0.,k=0.;bool in_=false;float mu=max(dot(rd,uL),0.);
+  /* Each stretch of cloud is integrated between two samples and ends exactly where the ray leaves it. Whole slices
+     would change in number from one pixel to the next and draw contour lines across the near banks. */
+  for(int i=0;i<48;i++){if(t>135.)break;vec3 p=cam+rd*t;float v=f(p,t);bool first=!in_;
+    if(first){if(v<0.){tp=t;ft=v;t+=clamp(-v*(5.+t*.10),.7+t*.022,9.+t*.05);continue;}
+      t=mix(tp,t,ft/(ft-v));p=cam+rd*t;v=0.;in_=true;k=0.;}
+    vec3 l=lp;float d=.04,sg=st;
+    if(v<0.){sg*=vp/(vp-v);in_=false;tp=t;ft=v;}
+    else{d=smoothstep(-.02,.26,v)*.97+.03;
     /* form: how much the cloud thins toward the light, wrapped, so lobes round off instead of terminating */
     float s=f(p+uL*(3.+t*.05),t);float sh=smoothstep(.12,.98,.44+(v-s)*1.35);float s2=f(p-rd*2.+vec3(0.,3.5,0.),t);float up=clamp(.5+(v-s2)*.8,0.,1.);
     vec3 al=mix(uC1,uC2,smoothstep(.36,.64,texture(uNoise,p*.0042+.5).g));vec3 tone=mix(al,vec3(dot(al,vec3(.4))+.18),.34);
-    vec3 l=al*.045*(.35+up)+tone*uSun*sh*sh*(.48+1.0*pow(mu,6.));
+    l=al*.045*(.35+up)+tone*uSun*sh*sh*(.48+1.0*pow(mu,6.));
     /* buried light: strongest where the cloud is thick around it, tinted by the cloud, never a visible source */
     vec2 g=lamp(p);float deep=smoothstep(-.05,.75,v);l+=mix(uC3,al,.35)*g.x*(.14+2.0*deep)*1.65;
-    for(int k=0;k<3;k++){float I=uFl[k].w;if(I>.004){vec3 e=uFl[k].xyz-rd*t;l+=mix(uFlC,al,.25)*I*exp(-dot(e,e)*.0040)*(.15+2.4*deep)*1.3;}}
-    float ab=1.-exp(-d*st*uDen);
+    for(int j=0;j<3;j++){float I=uFl[j].w;if(I>.004){vec3 e=uFl[j].xyz-rd*t;l+=mix(uFlC,al,.25)*I*exp(-dot(e,e)*.0040)*(.15+2.4*deep)*1.3;}}
     /* far banks sink into the colour of the gas behind them */
-    float hz=1.-exp(-t*.010);l=mix(l,al*.07+uC2*.02,hz*.70);
-    c+=T*ab*l;T*=1.-ab;if(T<.025)break;t+=st;}
+    float hz=1.-exp(-t*.010);l=mix(l,al*.07+uC2*.02,hz*.70);}
+    if(!first){float ab=1.-exp(-(d+dp)*.5*sg*uDen);c+=T*ab*(l+lp)*.5;T*=1.-ab;if(T<.012)break;}
+    if(!in_){t+=.7+t*.022;continue;}
+    st=(.5+t*.017)*(1.+.22*k);k+=1.;dp=d;lp=l;vp=v;t+=st;}
   o=vec4(c*1.15,1.-T);}
 `;
   /* 2x2 tent upsample of the half-size cloud layer */

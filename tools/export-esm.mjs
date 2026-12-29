@@ -9,7 +9,7 @@
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
@@ -65,7 +65,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     writeFileSync(join(out, name), text);
     names.push(name);
   }
-  execSync('npx --yes prettier --write ' + names.join(' '), { cwd: out, stdio: 'inherit' });
+  /* full paths: in a workspace npx runs from the project's root, not from here */
+  const paths = names.map((name) => JSON.stringify(resolve(out, name))).join(' ');
+  execSync('npx --yes prettier --write ' + paths, { cwd: out, stdio: 'inherit' });
   const sha256 = Object.fromEntries(
     names.map((name) => {
       const text = readFileSync(join(out, name), 'utf8').replaceAll('\r\n', '\n');
