@@ -178,7 +178,35 @@
     /* set pieces compile the first time a destination needs one; the warp holds until it is ready */
     const propP = {},
       propProg = (id) =>
-        propP[id] || (propP[id] = prog('prop:' + id, S.VS_BODY, WARP_OBJECTS[id].fs));
+        propP[id] || (propP[id] = prog('prop:' + id, S.VS_BODY, WARP_OBJECTS[id].fs)),
+      /* the programs a place needs: the battle station's weapon is one of its own */
+      parts = (w) => w.props.flatMap((p) => (p.id === 'battle' ? [p.id, 'laser'] : [p.id])),
+      whirl = (p) => p.id === 'wormhole' && p.par[0] > 0.5;
+    /* What a tap sets off. Times are seconds at this place, kept in world.fx.
+       The weapon: the dish lights, eight beams leave its edge and meet, the light builds there, then the main beam goes out,
+       holds, and dies away. */
+    const FIRED = 6,
+      OPENS = 2.8,
+      SHUTS = 1.9;
+    const weapon = (a) => {
+      if (a < 0 || a > FIRED) return null;
+      const off = 1 - smooth(4.9, 5.5, a);
+      return {
+        dish: smooth(0, 1.3, a) * (1 - smooth(5.1, FIRED, a)),
+        eight: clamp((a - 1.3) / 1.1, 0, 1),
+        fade: off,
+        ball: (smooth(1.9, 3.2, a) + 0.5 * smooth(3.15, 3.3, a)) * (1 - smooth(4.9, 5.7, a)),
+        beam: smooth(3.2, 3.3, a) * off,
+        reach: 0.01 + 90 * Math.pow(clamp((a - 3.2) / 0.35, 0, 1), 2),
+      };
+    };
+    const mouth = (fx, t) => {
+      const x = clamp((t - fx.at) / (fx.open ? OPENS : SHUTS), 0, 1),
+        s = 1 - Math.pow(1 - x, 2);
+      return fx.open
+        ? { y: s, z: smooth(0, 0.12, x) * (1 - smooth(0.12, 0.75, x)) }
+        : { y: 1 - x * x * (3 - 2 * x), z: smooth(0.45, 0.85, x) * (1 - smooth(0.88, 1, x)) };
+    };
     /* ---- tiling noise volume: r,g,a = value fbm at rising frequency, b = cellular ---- */
     const noise = (() => {
       const n = 64,
@@ -678,7 +706,9 @@
     };
     let groups = [];
     function upload(w) {
-      for (const p of w.props) propProg(p.id);
+      parts(w).map(propProg);
+      const hole = w.props.find(whirl);
+      w.fx = { fire: -1e9, open: !!hole && !hole.shut, at: -1e9, until: 0 };
       let sn = 0;
       for (const s of w.streams) {
         s.first = sn;
@@ -849,7 +879,8 @@
         return [a[0] / l, a[1] / l, a[2] / l];
       };
     const basis = new Float32Array(9);
-    let tan = [1, 1];
+    let tan = [1, 1],
+      eye = [0, 0, 0];
     function view(yaw, pitch, roll, wide) {
       const cy = Math.cos(yaw),
         sy = Math.sin(yaw),
@@ -941,6 +972,9 @@
         0.03 * Math.sin(t * 0.07) * sway + fy * far,
         -travel - t * 0.012,
       ];
+      eye = cam;
+      const fxT = cfg.reduce ? 1e9 : t,
+        gun = weapon(fxT - w.fx.fire);
       const V = { uAxis: axis, uBasis: basis, uTan: tan, uRes: [W, H], uT: t, uNoise: noise };
       const rocks = w.rocks && groups.length,
         ms = rocks ? msaa() : null;
@@ -1097,6 +1131,12 @@
         if (p) {
           const B = p.r * p.B;
           if (!ahead(c, B)) continue;
+          let par = p.par;
+          if (whirl(p)) {
+            const m = mouth(w.fx, fxT);
+            if (m.y <= 0 && m.z <= 0) continue;
+            par = [1, m.y, m.z, 0];
+          } else if (gun && p.id === 'battle') par = [gun.dish, gun.ball, gun.beam, 0];
           const L = p.light || (w.trueLight ? nrm(sun.dir) : key);
           if (
             use(propProg(p.id), {
@@ -1110,7 +1150,7 @@
               uSun: sun.light,
               uAmbC: w.amb,
               uGlow: p.glow,
-              uPar: p.par,
+              uPar: par,
               uSeed: p.seed == null ? (w.seed % 97) * 0.37 : p.seed,
               uSky: skyCube.t,
               ...(p.cols ? { uC1: p.cols[0], uC2: p.cols[1], uC3: p.cols[2] } : {}),
@@ -1178,6 +1218,25 @@
       }
       if (!did) rockPass(0);
       rockPass(1);
+      if (gun) {
+        const p = w.props.find((p) => p.id === 'battle');
+        gl.blendFunc(gl.ONE, gl.ONE);
+        /* the beam runs out past the camera, so its box is the whole frame */
+        if (
+          use(propProg('laser'), {
+            ...V,
+            uC: sub(p.pos, cam),
+            uB: 1e4,
+            uR: p.r,
+            uPx: px,
+            uRot: turn(p.n, p.phase + t * p.spin).rot,
+            uPar: [gun.eight, gun.ball, gun.beam, gun.reach],
+            uGlow: [gun.fade, 0, 0],
+          })
+        )
+          quad();
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      }
       if (ms) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ms.f);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.scene.f);
@@ -1646,11 +1705,15 @@
     const go = (p) => {
       st.phase = p;
       st.t = 0;
+      st.leave = false;
       if (opts.onPhase) opts.onPhase(p, st);
     };
+    /* a place is not left while something in it is still going off, nor in the second after */
+    const busy = () => !cfg.reduce && st.since < st.world.fx.until;
     function engage() {
       if (st.phase === 'loc') {
-        if (cfg.reduce) go('fadeOut');
+        if (busy()) st.leave = true;
+        else if (cfg.reduce) go('fadeOut');
         else {
           plan();
           go('enter');
@@ -1664,6 +1727,51 @@
         st.since = 20;
         go('fadeIn');
       }
+    }
+    /* A tap on the picture, in page coordinates. Three things answer: the battle station fires, once in each place; the ringed
+       station opens the wormhole beyond it; an open wormhole shuts. True when something was set off. */
+    function tap(px, py) {
+      const w = st.world,
+        k = canvas.getBoundingClientRect();
+      if (dead || cfg.reduce || st.phase !== 'loc' || !k.width || !k.height) return false;
+      const x = (((px - k.left) / k.width) * 2 - 1) * tan[0],
+        y = (1 - ((py - k.top) / k.height) * 2) * tan[1],
+        d = nrm([0, 1, 2].map((i) => basis[i] * x + basis[3 + i] * y - basis[6 + i]));
+      /* a finger is wider than a distant thing: give it 22 pixels */
+      const slack = (44 / k.height) * tan[1],
+        t = st.since,
+        fx = w.fx,
+        still = t >= fx.at + (fx.open ? OPENS : SHUTS);
+      let best = null,
+        at = 1e9;
+      for (const o of [...w.bodies, ...w.props]) {
+        if (o.far || (whirl(o) && !fx.open && still)) continue;
+        const c = sub(o.pos, eye),
+          l = len(c),
+          near = dot(c, d),
+          r = o.id ? Math.max(o.r, l * slack) : o.r;
+        if (near <= 0 || l * l - near * near > r * r) continue;
+        const h = near - Math.sqrt(r * r - l * l + near * near);
+        if (h < at) {
+          at = h;
+          best = o;
+        }
+      }
+      if (!best) return false;
+      const wait = (s) => (fx.until = Math.max(fx.until, t + s + 1));
+      if (best.id === 'battle' && fx.fire < 0) {
+        fx.fire = t;
+        wait(FIRED);
+        return true;
+      }
+      const open = best.id === 'ringbase' && !fx.open;
+      if (still && (open || (whirl(best) && fx.open)) && w.props.some(whirl)) {
+        fx.open = open;
+        fx.at = t;
+        wait(open ? OPENS : SHUTS);
+        return true;
+      }
+      return false;
     }
     const locReady = () =>
       [
@@ -1683,7 +1791,7 @@
         P.rayB,
         P.rayC,
         P.rayH,
-        ...st.world.props.map((p) => propProg(p.id)),
+        ...parts(st.world).map(propProg),
       ]
         .map((p) => ready(p) || p.bad)
         .every(Boolean);
@@ -1713,7 +1821,7 @@
         }
         return;
       }
-      if (st.phase === 'loc' && !st.held && st.t > cfg.hold) engage();
+      if (st.phase === 'loc' && !st.held && (st.leave || st.t > cfg.hold) && !busy()) engage();
       else if (st.phase === 'enter' && st.t >= e) {
         newWorld();
         st.cut = false;
@@ -1880,6 +1988,7 @@
       soft,
       engage,
       land,
+      tap,
       draw,
       progs,
       ready,

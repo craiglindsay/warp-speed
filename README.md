@@ -18,6 +18,7 @@ First-person flight through generated space scenes, with a different warp effect
 | Space | Engage, or leave warp early |
 | f | Full screen on or off |
 | t | Show or hide timings |
+| Click or tap the scene | A few places answer |
 | Bar at the bottom | Pick the warp, way in, way out, flight, destination, time at each stop and quality |
 
 Safari on iPhone gives full screen to video only, so the button is hidden there. Added to the Home Screen from a served copy, the page opens without the browser's bars.

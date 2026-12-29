@@ -1497,8 +1497,10 @@
           seed: R.r(0, 50),
         }),
       );
-      if (!dock && R.chance(0.4)) {
-        const q = at(-side * R.r(14, 22), R.r(2, 10), 30);
+      if (!dock) {
+        /* always there, but in most of these places it is shut until someone taps the station */
+        const open = R.chance(0.4),
+          q = at(-side * R.r(14, 22), R.r(4, 10), 30);
         w.props.push(
           prop('wormhole', q, 30 * R.r(0.15, 0.21), {
             n: norm(V.a(V.m(q, -1 / 30), [R.r(-0.4, 0.4), R.r(-0.3, 0.3), 0])),
@@ -1506,12 +1508,15 @@
             par: [1, 0, 0, 0],
             glow: [0.28, 0.42, 1.3],
             seed: R.r(0, 300),
+            shut: !open,
           }),
         );
-        w.desc2 = 'starbase beside a wormhole';
+        if (open) w.desc2 = 'starbase beside a wormhole';
       }
       if (R.chance(0.7)) low(any(), 12, R.r(42, 54), R.r(10, 15), R.r(-22, 22), 0.0014);
-      else globe(any(), R.r(3, 4.5), -side * R.r(24, 30), -R.r(2, 10), R.r(14, 18));
+      else
+        /* behind the station when there is a wormhole to see on the other side */
+        globe(any(), R.r(3, 4.5), (dock ? -side : side) * R.r(24, 30), -R.r(2, 10), R.r(14, 18));
     } else if (kind === 'gate') {
       sun(sk, litAz(), R.r(6, 18), R.r(0.35, 0.7));
       const d = R.r(5, 7.5),

@@ -105,6 +105,7 @@
   for (const k of ['warp', 'enter', 'exit', 'flight', 'kind', 'hold'])
     $(k).addEventListener('change', apply);
   $('qual').addEventListener('change', () => E.setQuality($('qual').value));
+  $('c').addEventListener('click', (e) => E.tap(e.clientX, e.clientY));
   $('dock').addEventListener('submit', (e) => {
     e.preventDefault();
     E.engage();

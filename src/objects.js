@@ -65,7 +65,7 @@ vec4 mat(vec3 p,vec3 n,float px,out vec3 em){vec3 q=uPar.x>0.?p-vec3(sign(p.x)*u
     `
 const vec3 DD=vec3(.60,.53,.60);
 float map(vec3 p){float r=length(p),s=r-1.;s=max(s,-max(abs(p.y)-.013,.972-r));return max(s,-(length(p-DD*1.28)-.46));}
-vec4 mat(vec3 p,vec3 n,float px,out vec3 em){float r=length(p);em=vec3(0.);float dk=length(p-DD*1.28)-.46;
+vec4 hull(vec3 p,vec3 n,float px,out vec3 em){float r=length(p);em=vec3(0.);float dk=length(p-DD*1.28)-.46;
   if(dk<.004&&r<.999){vec3 q=normalize(p-DD*1.28);float a=acos(clamp(dot(q,-DD/length(DD)),-1.,1.));float rg=smoothstep(.40,.47,abs(fract(a*7.)-.5));vec3 u=normalize(cross(DD,vec3(0.,1.,0.))),v=cross(DD,u);float sp=abs(fract(atan(dot(q,u),dot(q,v))/TAU*8.)-.5);
     vec3 c=vec3(.23,.235,.245)*(1.-.45*rg)*(.8+.3*smoothstep(.02,.05,sp));em=vec3(.25,1.2,.45)*smoothstep(.10,.03,a)*1.3;return vec4(c,.10);}
   float la=asin(clamp(p.y/r,-1.,1.)),lo=atan(p.z,p.x);float R=floor(la*23.),cw=max(cos((R+.5)/23.),.08);vec2 c1=vec2(floor(lo*cw*13.),R);vec2 f1=vec2(fract(lo*cw*13.),fract(la*23.));
@@ -73,6 +73,34 @@ vec4 mat(vec3 p,vec3 n,float px,out vec3 em){float r=length(p);em=vec3(0.);float
   float ln=smoothstep(.0,.035,min(min(f1.x,1.-f1.x)*.7,min(f1.y,1.-f1.y)));float tone=.86+.15*h+.16*(h2-.5)*step(.35,h);vec3 al=vec3(.25,.255,.27)*tone*mix(.76,1.,ln);al*=.86+.28*N4(p*1.3).r;
   float eq=smoothstep(.075,.03,abs(p.y));al*=mix(1.,.72+.4*step(.5,h2),eq);if(r<.992)al*=.45;
   float R3=floor(la*300.);vec2 c3=vec2(floor(lo*cw*300.),R3);float fd=smoothstep(.0042,.0012,px);float w=step(.975-.05*eq,hs(c3+3.))*step(.42,hs(floor(c3/9.)+5.));em=vec3(1.,.86,.58)*w*1.6*fd+vec3(1.,.86,.58)*.007*(1.-fd)*N4(p*2.).g;if(r<.992)em+=vec3(.9,.8,.6)*.10;return vec4(al,.06);}
+/* uPar while the weapon fires: how far the dish is lit, the light where the eight beams meet, the light of the main beam */
+vec4 mat(vec3 p,vec3 n,float px,out vec3 em){vec4 a=hull(p,n,px,em);if(uPar.x+uPar.y+uPar.z<.001)return a;
+  vec3 ax=normalize(DD);if(length(p-DD*1.28)<.464&&dot(p,ax)<.955){vec3 q=normalize(p-DD*1.28);float an=acos(clamp(dot(q,-ax),-1.,1.));em+=vec3(.10,1.,.28)*uPar.x*(smoothstep(.045,.0,abs(an-.62))*.40+smoothstep(.14,.0,an)*.8+.02);}
+  vec3 l=ax*1.16-p;float d2=dot(l,l),I=uPar.y*.055*max(dot(n,l),0.)/(d2*sqrt(d2)+.05);
+  /* the beam is a line of light: four points on it stand in for the rest */
+  float s=1.25;for(int i=0;i<4;i++){l=ax*s-p;d2=dot(l,l);I+=uPar.z*.34*s*max(dot(n,l),0.)/(d2*sqrt(d2)+.25);s*=1.55;}
+  em+=(a.rgb*1.5+.03)*vec3(.12,1.,.30)*I;return a;}
+`,
+  );
+
+  /* its weapon: eight beams from round the dish meet in front of it, a ball of light builds there, and one beam leaves.
+     Drawn over the station and seen from any side. uPar: how far the eight have come, the ball, the main beam, its length.
+     uGlow.x: the strength of the eight */
+  free(
+    'laser',
+    `
+const vec3 DD=vec3(.60,.53,.60);
+/* nearest approach of the view ray to the line from A to B: distance, depth, place along the line */
+vec3 near_(vec3 ro,vec3 d,vec3 A,vec3 B){vec3 u=B-A,w=ro-A;float b=dot(d,u),c=dot(u,u),e=dot(u,w),k=dot(d,w);float h=clamp((e-b*k)/max(c-b*b,1e-6),0.,1.),t=h*b-k;if(t<0.){t=0.;h=clamp(e/c,0.,1.);}return vec3(length(w+d*t-u*h),t,h);}
+void main(){vec3 rd=normalize(vR),ro=uRot*(-uC)/uR,d=uRot*rd,ax=normalize(DD),F=ax*1.16;float a,b,far=999.;
+  if(ball(ro,d,1.,a,b)){far=a;float k0,k1;if(length(ro+d*a-DD*1.28)<.46&&ball(ro-DD*1.28,d,.46,k0,k1))far=k1;}
+  vec3 u=normalize(cross(ax,vec3(0.,1.,0.))),v=cross(ax,u),c=vec3(0.);const vec3 G=vec3(.10,1.,.28),W=vec3(.72,1.35,.85);
+  if(uPar.x>0.)for(int i=0;i<8;i++){float g=clamp(uPar.x*1.9-float(i)*.115,0.,1.);if(g<=0.)continue;float an=(float(i)+.5)*TAU/8.;vec3 A=DD*1.28+.46*(-ax*cos(.62)+(u*cos(an)+v*sin(an))*sin(.62));vec3 q=near_(ro,d,A,mix(A,F,g*g*(3.-2.*g)));
+    float see=smoothstep(far+.03,far-.01,q.y),w=max(.0065,uPx*q.y*.75);c+=(W*exp(-q.x*q.x/(w*w))*1.1+G*exp(-q.x/(w*1.8))*.34)*see*uGlow.x;}
+  if(uPar.y>0.){vec3 q=near_(ro,d,F,F+ax*.001);float see=smoothstep(far+.10,far-.05,q.y),R=.045*uPar.y;c+=(W*2.6*smoothstep(R*1.25,R*.55,q.x)+G*(exp(-q.x/(R*1.5+.004))*1.5+exp(-q.x*5.5)*.20)*min(uPar.y,1.4))*see;}
+  if(uPar.z>0.){vec3 q=near_(ro,d,F,F+ax*uPar.w);float see=smoothstep(far+.04,far-.02,q.y),w=max(.030*(.35+.65*uPar.z),uPx*q.y*.9);float run=.86+.14*sin(q.z*uPar.w*7.-uT*12.);
+    c+=(W*2.4*exp(-pow(q.x/w,4.))+G*(exp(-q.x/(w*1.7))*1.2*run+exp(-q.x/(w*8.))*.16))*see*uPar.z;}
+  o=vec4(c,0.);}
 `,
   );
 
@@ -204,11 +232,13 @@ void main(){vec3 rd=normalize(vR);float b=dot(rd,uC);o=vec4(0.);if(b<0.)return;v
       vec3 q=w*170.,f=fract(q)-.5;float st=step(.984,hs(floor(q.xy)+floor(q.z)*7.))*smoothstep(.36,.05,length(f));s+=vec3(.8,.9,1.15)*st*1.2;s+=uGlow*(.05+.55*pow(dp,7.));float ed=smoothstep(1.,1.-uPx*b/uR*1.6,dp);c=mix(c,s,ed);al=max(al,ed);}
     c+=mix(uGlow,vec3(1.),.45)*(exp(-abs(dp-1.)*46.)*1.1+exp(-abs(dp-1.)*9.)*.13);o=vec4(c*al,al);return;}
   vec3 ro=uRot*(-uC)/uR,d=uRot*rd;vec3 c=vec3(0.);float A=0.;
-  /* the mouth is a stack of petalled discs, each deeper and tighter than the one before */
-  for(int i=0;i<9;i++){float f=float(i)/8.;float h=-f*.85*sign(ro.y);float s=(h-ro.y)/d.y;if(s<0.)continue;vec3 p=ro+d*s;float R=mix(1.,.20,pow(f,.62));float r=length(p.xz)/R;if(r>1.35)continue;float a=atan(p.z,p.x);
-    float sw=a+log(r+.12)*1.9-uT*(.10+.16*f)+f*2.2;vec2 e=vec2(cos(sw),sin(sw));float n=N4(vec3(e*.42,r*.28+uT*.030+f*.7)).r*.62+N4(vec3(e*1.25,r*.6+uT*.05+f)).g*.38;
-    float pt=smoothstep(.36,.70,n)*smoothstep(1.30,.72,r+(n-.5)*.5)*smoothstep(.10,.55,r);vec3 k=mix(uGlow,mix(vec3(.30,.50,1.1),vec3(.85,.93,1.05),f),smoothstep(.45,.75,n)*.55+f*.30);float I=pt*(.30+.26*f);c+=k*I*(1.-A*.6);A+=pt*.13;}
-  float sc=-ro.y/d.y;vec3 p0=ro+d*(((-.62*sign(ro.y))-ro.y)/d.y);float r0=length(p0.xz);c+=vec3(.75,.88,1.2)*(exp(-r0*r0*60.)*1.3+exp(-r0*6.)*.22);c+=uGlow*exp(-dp*2.6)*.22*smoothstep(uB/uR,.8,dp);A=clamp(A+exp(-r0*r0*20.),0.,.92);o=vec4(c,A);}
+  /* the mouth is a stack of petalled discs, each deeper and tighter than the one before. uPar.y opens it: 0 shut, 1 open. The
+     throat comes first and the rim last, each disc turning as it unfolds; uPar.z is the flash as it bursts open or snaps shut */
+  for(int i=0;i<9;i++){float f=float(i)/8.;float op=smoothstep((1.-f)*.55,(1.-f)*.55+.45,uPar.y);if(op<=0.)continue;float h=-f*.85*sign(ro.y);float s=(h-ro.y)/d.y;if(s<0.)continue;vec3 p=ro+d*s;float R=mix(1.,.20,pow(f,.62))*mix(.12,1.,op);float r=length(p.xz)/R;if(r>1.35)continue;float a=atan(p.z,p.x);
+    float sw=a+log(r+.12)*1.9-uT*(.10+.16*f)+f*2.2+(1.-op)*3.2;vec2 e=vec2(cos(sw),sin(sw));float n=N4(vec3(e*.42,r*.28+uT*.030+f*.7)).r*.62+N4(vec3(e*1.25,r*.6+uT*.05+f)).g*.38;
+    float pt=smoothstep(.36,.70,n)*smoothstep(1.30,.72,r+(n-.5)*.5)*smoothstep(.10,.55,r)*min(op*1.6,1.);vec3 k=mix(uGlow,mix(vec3(.30,.50,1.1),vec3(.85,.93,1.05),f),smoothstep(.45,.75,n)*.55+f*.30);float I=pt*(.30+.26*f+(1.-op)*.5);c+=k*I*(1.-A*.6);A+=pt*.13;}
+  float sc=-ro.y/d.y;vec3 p0=ro+d*(((-.62*sign(ro.y))-ro.y)/d.y);float r0=length(p0.xz);float lit=min(uPar.y*3.,1.);c+=vec3(.75,.88,1.2)*(exp(-r0*r0*60.)*1.3+exp(-r0*6.)*.22)*lit;c+=uGlow*exp(-dp*2.6)*.22*smoothstep(uB/uR,.8,dp)*lit;
+  c+=mix(uGlow,vec3(.85,.95,1.2),.6)*uPar.z*(exp(-dp*dp*90.)*2.4+exp(-dp*7.)*.8+exp(-dp*2.8)*.16*smoothstep(uB/uR,.8,dp));A=clamp((A+exp(-r0*r0*20.))*lit,0.,.92);o=vec4(c,A);}
 `,
   );
 
