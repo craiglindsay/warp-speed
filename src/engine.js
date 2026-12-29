@@ -156,6 +156,7 @@
     P.rayM = prog('ray:mask', F, S.FS_RAYM);
     P.rayB = prog('ray:smear', F, S.FS_RAYB);
     P.rayC = prog('ray:add', F, S.FS_RAYC);
+    P.rayH = prog('ray:shell', F, S.FS_RAYH);
     P.skyDraw = prog('sky', F, S.FS_SKYDRAW);
     P.star = prog('star', S.VS_STAR, S.FS_STAR);
     P.planet = prog('planet', S.VS_BODY, S.FS_PLANET);
@@ -1189,26 +1190,54 @@
             y = v[1] / -v[2] / tan[1],
             k = g * smooth(1.7, 1.0, Math.max(Math.abs(x), Math.abs(y)));
           if (k > 0.02) {
+            const shell = w.props.find((p) => p.id === 'dyson');
             const bo = new Float32Array(24);
             let n = 0;
             for (const o of order)
-              if (n < 6 && o.b.r > 0 && o.d > o.b.r * 1.02) bo.set([...o.c, o.b.r], 4 * n++);
-            const R = { ...V, uLn: [x, y], uBo: bo, uSky: skyCube.t, uVol: w.volume ? 1 : 0 },
+              if (n < 6 && o.b.r > 0 && o.d > o.b.r * 1.02 && !(shell && o.d > len(c)))
+                bo.set([...o.c, o.b.r], 4 * n++);
+            const R = {
+                ...V,
+                uLn: [x, y],
+                uBo: bo,
+                uSky: skyCube.t,
+                uVol: w.volume ? 1 : 0,
+                uShell: shell ? 1 : 0,
+              },
               [a, b] = T.ray;
             gl.disable(gl.BLEND);
             into(a);
-            use(P.rayM, { ...R, uRes: [a.w, a.h], uCl: T.vol.t });
+            if (shell)
+              use(P.rayH, {
+                ...R,
+                uRes: [a.w, a.h],
+                uC: c,
+                uR: shell.r,
+                uRot: turn(shell.n, shell.phase + t * shell.spin).rot,
+                uPar: shell.par,
+                uSeed: shell.seed,
+              });
+            else use(P.rayM, { ...R, uRes: [a.w, a.h], uCl: T.vol.t });
             full();
-            into(b);
-            use(P.rayB, { uTex: a.t, uRes: [a.w, a.h], uLn: [x, y], uLen: 0.094 });
-            full();
-            into(a);
-            use(P.rayB, { uTex: b.t, uRes: [a.w, a.h], uLn: [x, y], uLen: 0.94 });
-            full();
+            if (!shell) {
+              into(b);
+              use(P.rayB, { uTex: a.t, uRes: [a.w, a.h], uLn: [x, y], uLen: 0.094 });
+              full();
+              into(a);
+              use(P.rayB, { uTex: b.t, uRes: [a.w, a.h], uLn: [x, y], uLen: 0.94 });
+              full();
+            }
             into(T.scene);
             gl.enable(gl.BLEND);
             gl.blendFunc(gl.ONE, gl.ONE);
-            use(P.rayC, { ...R, uTex: a.t, uSun: s.light, uGain: k });
+            use(P.rayC, {
+              ...R,
+              uTex: a.t,
+              uSun: shell
+                ? shell.glow.map((x) => (x / Math.max(...shell.glow)) * Math.max(...s.light))
+                : s.light,
+              uGain: k,
+            });
             full();
             gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
           }
@@ -1584,6 +1613,7 @@
         P.rayM,
         P.rayB,
         P.rayC,
+        P.rayH,
         ...st.world.props.map((p) => propProg(p.id)),
       ]
         .map((p) => ready(p) || p.bad)
@@ -1842,6 +1872,7 @@
       e.preventDefault();
       if (dead) return;
       dead = true;
+      T = null; /* its targets went with the context */
       cancelAnimationFrame(raf);
       raf = 0;
       if (opts.onLost) opts.onLost();

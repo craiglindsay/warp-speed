@@ -30,7 +30,8 @@ test('every kind of destination generates finite numbers, a name and a descripti
     for (let seed = 1; seed <= 12; seed++) {
       const world = WORLDGEN.generate(seed * 7919, kind);
       for (const [path, n] of numbers(world))
-        if (!Number.isFinite(n)) assert.fail(kind + ' seed ' + seed * 7919 + ': ' + path + ' is ' + n);
+        if (!Number.isFinite(n))
+          assert.fail(kind + ' seed ' + seed * 7919 + ': ' + path + ' is ' + n);
       assert.ok(world.name && world.region && world.desc, kind + ' has no label');
     }
 });
@@ -58,6 +59,10 @@ test('every warp names transitions that exist, and ids are unique', () => {
   assert.equal(new Set(WARPS.map((w) => w.id)).size, WARPS.length);
   for (const w of WARPS)
     for (const t of [...w.enter, ...w.exit]) assert.ok(TRANSITIONS[t], w.id + ' uses ' + t);
+});
+
+test('a Dyson shell always has light shafts', () => {
+  for (let seed = 1; seed <= 40; seed++) assert.equal(WORLDGEN.generate(seed, 'dyson').rays, 1);
 });
 
 test('the adapted work keeps its licence and its credit', () => {

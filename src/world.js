@@ -2437,14 +2437,17 @@
       S.set([d[0], d[1], d[2], 0.055 + 1.0 * m, c[0], c[1], c[2], R()], i * 8);
     }
     w.gals = distantGalaxies(w, seed);
-    /* how much gas there is to catch light shafts: full inside or beside a nebula, a little in a cloudy sky, none in clear space */
+    /* how much gas there is to catch light shafts: full inside or beside a nebula, a little in a cloudy sky, none in clear space.
+       A Dyson shell always has them: they come out of its openings, and the engine draws them its own way */
     w.rays =
-      w.kind === 'nebula'
+      w.kind === 'dyson'
         ? 1
-        : w.volume
-          ? 0.8
-          : Math.max(0, Math.min(1, (w.sky.cover * Math.min(1.3, w.sky.bright) - 0.3) / 0.4)) *
-            0.85;
+        : w.kind === 'nebula'
+          ? 1
+          : w.volume
+            ? 0.8
+            : Math.max(0, Math.min(1, (w.sky.cover * Math.min(1.3, w.sky.bright) - 0.3) / 0.4)) *
+              0.85;
     w.starData = S;
     w.starCount = n;
     if (w.rocks) {

@@ -278,14 +278,17 @@ float cell(vec3 p,out vec3 q,out float rib){const float F=1.618034;vec3 a=abs(p)
   if(b.x<0.)M[0]=vec3(F,0.,-1.);else if(b.y<0.)M[1]=vec3(0.,-1.,F);else if(b.z<0.)M[2]=vec3(-1.,F,0.);b=inverse(M)*a;b*=HN/(b.x+b.y+b.z);
   vec3 r=floor(b+.5),e=abs(r-b);if(e.x>e.y&&e.x>e.z)r.x=HN-r.y-r.z;else if(e.y>e.z)r.y=HN-r.x-r.z;else r.z=HN-r.x-r.y;
   q=normalize(M*r)*vec3(p.x<0.?-1.:1.,p.y<0.?-1.:1.,p.z<0.?-1.:1.);vec3 f=b-r,g=abs(vec3(f.x-f.y,f.y-f.z,f.z-f.x));float m=max(g.x,max(g.y,g.z));rib=min(abs(g.x-g.y),min(abs(g.y-g.z),abs(g.z-g.x)));return m;}
+/* a finished panel's lamp: fades out, stays dark a moment, fades back, then holds for seconds. Period and offset are the
+   panel's own. They come from smooth noise, so rounding in q cannot split one lamp between two timings */
+float lamp(vec3 q){vec4 a=N4(q*19.+uSeed),b=N4(q*27.-uSeed);float P=6.5+6.*fract(b.r*7.),x=fract(uT/P+fract(a.g*11.+b.b*5.))*P;return 1.-smoothstep(0.,1.3,x)*(1.-smoothstep(1.7,3.2,x));}
 void main(){vec3 rd=normalize(vR),ro=uRot*(-uC)/uR,d=uRot*rd;o=vec4(0.);float t,te;if(!ball(ro,d,1.,t,te))return;float dp=length(ro+d*(-dot(ro,d)));float T=1.;vec3 c=vec3(0.);
   for(int i=0;i<2;i++){if(i==1&&dp<uPar.y)break;float s=i==0?t:te;vec3 p=normalize(ro+d*s);vec3 q;float rib,m=cell(p,q,rib);float h=N4(q*7.3+uSeed).b,h2=clamp((N4(q*5.1+uSeed+.4).r-.5)*2.4+.5,0.,1.);float e=1.-m,px=uPx*s*HN*1.8/max(abs(dot(p,d)),.25);
     /* building spreads over the shell in fronts: a slow field decides, each panel only nudges it */
     float bd=.5+(N4(q*.36+uSeed).r-.5)*1.5+(h-.35)*.22;float pl=step(bd,uPar.x)*smoothstep(.055,.055+px*1.6,e);
     float ri=smoothstep(.040+px*1.2,.028,e)*step(bd,uPar.x+.09);float sb=smoothstep(.02,.02+px*1.5+.02,abs(m-.60))*mix(1.,smoothstep(.01,.03+px*1.5,rib),step(.60,m));sb=mix(sb,.8,smoothstep(.10,.35,px));
-    vec3 k;if(i==0){float fr=pow(1.-abs(dot(p,d)),2.);k=vec3(.030,.032,.037)*(.6+.8*h2)*mix(.4,1.,sb)*(1.+2.*max(dot(p,uRot*uL),0.));k+=uGlow*(.006+.030*(1.-sb))+uGlow*fr*.06;k+=vec3(.5,.8,1.1)*step(.80,h2)*smoothstep(.16+px,.10,m)*.9;}else{k=uGlow*(.13+.16*h2)*mix(.45,1.,sb)*(.5+.7*abs(dot(p,d)));}
-    float A=pl;c+=T*A*k;T*=1.-A;float r2=ri*.85;c+=T*r2*(i==0?vec3(.05)+uGlow*.10:uGlow*.32);T*=1.-r2;}
-  c+=uGlow*T*.045/(dp*dp*3.+.25);o=vec4(c,1.-T);}
+    vec3 k;if(i==0){/* the star is inside, so the outer face has only starlight on it */k=vec3(.17,.18,.20)*(.6+.8*h2)*mix(.4,1.,sb)*uAmbC;k+=vec3(.5,.8,1.1)*step(.80,h2)*smoothstep(.16+px,.10,m)*.9*lamp(q);}else{k=uGlow*(.13+.16*h2)*mix(.45,1.,sb)*(.5+.7*abs(dot(p,d)));}
+    float A=pl;c+=T*A*k;T*=1.-A;float r2=ri*.85;c+=T*r2*(i==0?vec3(.22)*uAmbC:uGlow*.32);T*=1.-r2;}
+  o=vec4(c,1.-T);}
 `,
   );
   window.WARP_OBJECTS = O;

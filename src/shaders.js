@@ -596,14 +596,29 @@ vec3 dir(vec2 n){return normalize(uBasis*vec3(n*uTan,-1.));}
   vec3 s=texture(uSky,rd).rgb;s*=s*2.;float den=dot(s,vec3(.33));
   float gap=uVol>.5?1.-texture(uCl,u).a:exp(-den*2.2)*(.08+2.6*smoothstep(.41,.64,texture(uNoise,vec3(a*.95,r*.10+uT*.006)).r*.6+texture(uNoise,vec3(a*2.3,.4+uT*.009)).g*.4));
   o=vec4((exp(-r*1.5)*1.1+exp(-r*r*30.)*1.6)*gap*block(rd,.012));}`;
+  /* H: shafts out of an unfinished shell. The light is at its centre, so a point in space is lit only where the shell is open
+     between the two. Follow the view ray through the space around the shell and add up the lit parts; what is behind the
+     shell shows only through openings on both sides */
+  const FS_RAYH =
+    RAY +
+    `uniform vec3 uC;uniform float uR,uSeed;uniform mat3 uRot;uniform vec4 uPar;const float RM=2.7;
+float open(vec3 p){return smoothstep(uPar.x-.04,uPar.x+.02,.5+(texture(uNoise,p*.36+uSeed).r-.5)*1.5);}
+float lit(vec3 p){float r=length(p);vec3 n=p/r;float f=clamp((RM-r)/(RM-1.),0.,1.);return open(n)*(r<1.?pow(r,8.):f*f/(r*r));}
+/* front of the shell, inside it, behind it. The three meet at the rim, so an open stretch shows no edge */
+void main(){vec2 n=gl_FragCoord.xy/uRes*2.-1.;vec3 rd=dir(n),ro=uRot*(-uC)/uR,d=uRot*rd;o=vec4(0.);float b=dot(ro,d),q=dot(ro,ro)-b*b;if(q>RM*RM)return;
+  float h=sqrt(RM*RM-q),t0=max(-b-h,0.),t1=-b+h;if(t1<=0.)return;float g=sqrt(max(1.-q,0.)),ti=max(-b-g,t0),te=max(-b+g,ti),c=0.,s=(ti-t0)/8.;for(int i=0;i<8;i++)c+=lit(ro+d*(t0+(float(i)+.5)*s))*s;
+  float k=1.;if(q<1.){float w=smoothstep(.05,.55,g);c*=1.-.7*w;k=mix(1.,smoothstep(0.,.5,open(normalize(ro+d*ti))),w);if(k>.01){s=(te-ti)/4.;for(int i=0;i<4;i++)c+=k*lit(ro+d*(ti+(float(i)+.5)*s))*s;k*=mix(1.,smoothstep(0.,.5,open(normalize(ro+d*te))),w);}}
+  if(k>.01){s=(t1-te)/8.;for(int i=0;i<8;i++)c+=k*lit(ro+d*(te+(float(i)+.5)*s))*s;}
+  /* streaks go by angle around the star and start at the shell: noise on the sphere itself would draw its outline */
+  vec3 a=normalize(ro-d*b);o=vec4(c*mix(1.,.16+1.4*smoothstep(.35,.66,texture(uNoise,a*1.1+uSeed*.7).r*.6+texture(uNoise,a*2.1+uSeed).r*.4),smoothstep(.95,1.8,sqrt(max(q,0.)))));}`;
   const FS_RAYB =
     HEAD +
     `uniform sampler2D uTex;uniform vec2 uRes,uLn;uniform float uLen;out vec4 o;void main(){vec2 u=gl_FragCoord.xy/uRes,d=(uLn*.5+.5-u)*uLen;float c=0.,w=0.;for(int i=0;i<10;i++){float f=float(i)/10.,k=1.-.55*f;vec2 q=u+d*f;c+=texture(uTex,q).r*k;w+=k;}o=vec4(c/w);}`;
   const FS_RAYC =
     RAY +
-    `uniform vec3 uSun;uniform float uGain;void main(){vec2 u=gl_FragCoord.xy/uRes,n=u*2.-1.;vec3 rd=dir(n);float k=texture(uTex,u).r;if(k<.002)discard;vec3 s=texture(uSky,rd).rgb;s*=s*2.;float l=dot(s,vec3(.33));
+    `uniform vec3 uSun;uniform float uGain,uShell;void main(){vec2 u=gl_FragCoord.xy/uRes,n=u*2.-1.;vec3 rd=dir(n);float k=texture(uTex,u).r;if(k<.002)discard;vec3 s=texture(uSky,rd).rgb;s*=s*2.;float l=dot(s,vec3(.33));
   /* gas takes the light's colour and gives some of its own back; clear space shows almost nothing */
-  vec3 g=uVol>.5?vec3(.75):vec3(.045)+(s*3.0+l*1.35)*(1./(1.+l*2.2));o=vec4(uSun*g*k*uGain*.58*mix(.30,1.,block(rd,.004)),0.);}`;
+  vec3 g=uShell>.5?vec3(.15)+s*.8:uVol>.5?vec3(.75):vec3(.045)+(s*3.0+l*1.35)*(1./(1.+l*2.2));o=vec4(uSun*g*k*uGain*.58*mix(uShell>.5?0.:.30,1.,block(rd,.004)),0.);}`;
 
   const FS_DOWN =
     HEAD +
@@ -626,6 +641,7 @@ void main(){vec2 u=gl_FragCoord.xy/uRes;vec3 c=texture(uTex,u).rgb+texture(uBloo
     VIEW,
     FS_RAYM,
     FS_RAYB,
+    FS_RAYH,
     FS_RAYC,
     HEAD,
     VS_FULL,
