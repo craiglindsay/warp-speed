@@ -760,7 +760,7 @@
       }
       T = null;
     }
-    const q = { tier: 6, top: 6, hold: 1500, maxPx: 2073600, auto: true, samples: 4 };
+    const q = { tier: 6, top: 6, wait: [], maxPx: 2073600, auto: true, samples: 4 };
     function size() {
       const r = canvas.getBoundingClientRect();
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -879,6 +879,16 @@
       basis[3] * v[0] + basis[4] * v[1] + basis[5] * v[2],
       basis[6] * v[0] + basis[7] * v[1] + basis[8] * v[2],
     ];
+    /* which way everything in this warp turns */
+    const handOf = (w, fl) => (fl && (fl.hand || Math.sign(fl.tw))) || w.spin || 1;
+    /* On the way out a corkscrew lets go. It does so from the rim: the middle runs on the way it was turning and comes out
+       straight, where letting go from the middle would turn the whole picture back. hold is log(4r + 1) at the rim */
+    const unwind = (fl, x, hold) => {
+      if (!fl || !fl.tw) return fl;
+      const k = clamp(x, 0, 1),
+        tw = fl.tw * (1 - k * k * k * (k * (k * 6 - 15) + 10));
+      return { ...fl, tw, roll: fl.roll + (fl.tw - tw) * hold, hand: handOf(null, fl) };
+    };
     /* where a warp's vanishing point sits: x in units of half the height, like q in FS_MIX */
     const focusOf = (w, t) => {
       const b = w.focus || [0, 0];
@@ -1391,8 +1401,7 @@
         v = fl ? fl.v : 1;
       into(T.warp);
       gl.disable(gl.BLEND);
-      /* which way everything in this warp turns */
-      const hand = (fl && fl.hand) || Math.sign(tw[0]) || w.spin || 1;
+      const hand = handOf(w, fl);
       const fo = focusOf(w, t);
       use(warpP[w.id], {
         uRes: [W, H],
@@ -1488,9 +1497,11 @@
       } else st = [3.2 * Math.pow(u, 2.3), 3.2 * Math.pow(Math.max(0, u - 0.2), 2.3)];
       const fo = focusOf(s.warp, s.wt);
       drawLocation(s.world, s.lt, s.travel, st, s.sway, fo);
-      drawWarp(s.warp, s.wt, s.age, s.hue, s.seed, s.fl, ex ? smooth(0.5, 0, u) : 1);
+      const tr = TR[s.trans],
+        hold = ex ? Math.log(4 * (Math.hypot(W / H, 1) * 1.08 + Math.hypot(fo[0], fo[1])) + 1) : 0,
+        fl = ex ? unwind(s.fl, u / (tr.k === 5 ? 0.45 : 0.72), hold) : s.fl;
+      drawWarp(s.warp, s.wt, s.age, s.hue, s.seed, fl, ex ? smooth(0.5, 0, u) : 1);
       into(T.mix);
-      const tr = TR[s.trans];
       use(P.mix, {
         uA: T.scene.t,
         uW: T.warp.t,
@@ -1500,7 +1511,9 @@
         uInv: ex ? 1 : 0,
         uFo: fo,
         uSpin: s.spin || s.warp.spin || 1,
-        uTw: s.fl ? [s.fl.tw, s.fl.roll] : [0, 0],
+        uTw: fl ? [fl.tw, fl.roll, s.fl.tw] : [0, 0, 0],
+        uHold: hold,
+        uWind: s.warp.trail ? handOf(s.warp, s.fl) * s.warp.trail.twist : 0,
         uT: s.wt,
         uFlash: opts.flash == null ? 1 : opts.flash,
         uKind: tr.k,
@@ -1837,18 +1850,19 @@
         const over = perf.ms > 18.2 || (perf.gpu != null && perf.gpu > 14.5);
         if (over) {
           calm = 0;
-          if (++perf.slow > 40 && q.tier > 0) {
-            q.tier--;
-            /* each time the same step proves too much, wait twice as long before trying it again */
-            q.hold = q.ceil === q.tier ? Math.min(q.hold * 2, 24000) : 1500;
-            q.ceil = q.tier;
+          /* steps above q.top draw the same picture, so step down from the one in use */
+          const on = Math.min(q.tier, q.top);
+          if (++perf.slow > 40 && on > 0) {
+            q.tier = on - 1;
+            /* each time a step proves too much, wait twice as long before trying that one again */
+            q.wait[on] = q.wait[on] ? Math.min(q.wait[on] * 2, 24000) : 1500;
             perf.slow = 0;
             perf.frames = 30;
           }
         } else {
           perf.slow = Math.max(0, perf.slow - 1);
           const room = perf.gpu != null ? perf.gpu < 9 : perf.ms < 17.2;
-          if (room && ++calm > (q.ceil === q.tier ? q.hold : 240) && q.tier < q.top) {
+          if (room && ++calm > (q.wait[q.tier + 1] || 240) && q.tier < q.top) {
             q.tier++;
             calm = 0;
             perf.frames = 30;
@@ -1901,8 +1915,7 @@
         q.auto = m[1];
         q.tier = m[2];
         q.samples = m[3];
-        q.ceil = null;
-        q.hold = 1500;
+        q.wait = [];
         freeT();
         W = H = 0;
       },
