@@ -77,8 +77,8 @@
         if (gl.isContextLost()) return false;
         o.bad =
           (gl.getShaderInfoLog(o.v) || '') +
-          (gl.getShaderInfoLog(o.f) || '') +
-          (gl.getProgramInfoLog(o.p) || '');
+            (gl.getShaderInfoLog(o.f) || '') +
+            (gl.getProgramInfoLog(o.p) || '') || 'did not link, and the driver gave no reason';
         console.error('[warp] ' + o.name + ': ' + o.bad);
         return false;
       }
