@@ -56,12 +56,17 @@ test('every set piece a destination places has a program', () => {
 });
 
 test('the taps have something to set off', () => {
-  assert.ok(WARP_OBJECTS.laser, 'the battle station has no weapon');
+  for (const id of ['laser', 'blast', 'sparks'])
+    assert.ok(WARP_OBJECTS[id], 'the battle station has no ' + id);
+  assert.ok(WARP_OBJECTS.sparks.vs, 'the sparks need a vertex shader of their own');
   for (let seed = 1; seed <= 40; seed++) {
     const { props } = WORLDGEN.generate(seed * 31, 'starbase');
     if (!props.some((p) => p.id === 'ringbase')) continue;
     const hole = props.find((p) => p.id === 'wormhole');
-    assert.ok(hole && hole.par[0] === 1, 'no wormhole beyond the ringed station, seed ' + seed * 31);
+    assert.ok(
+      hole && hole.par[0] === 1,
+      'no wormhole beyond the ringed station, seed ' + seed * 31,
+    );
     assert.equal(typeof hole.shut, 'boolean');
   }
 });

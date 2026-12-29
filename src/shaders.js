@@ -307,7 +307,7 @@ void main(){vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;float D=length(uC);v
     VIEW +
     `
 uniform vec3 uC;uniform float uR,uPx,uEmis,uCloudRot,uAtmH,uAmb;uniform mat3 uRot;uniform vec3 uL,uSun,uAtm,uDusk,uGlow,uAmbC;uniform samplerCube uM0,uM1;
-uniform vec4 uRing;uniform vec3 uRingN,uRingC;uniform vec4 uFl[3];uniform vec3 uFlC;uniform float uGas,uNear;in vec3 vR;out vec4 o;
+uniform vec4 uRing;uniform vec3 uRingN,uRingC;uniform vec4 uFl[3],uPop;uniform vec3 uFlC;uniform float uGas,uNear;in vec3 vR;out vec4 o;
 float ringD(float r,float w){if(uRing.w<=0.)return 0.;float x=(r-uRing.x)/(uRing.y-uRing.x);if(x<-.02||x>1.02)return 0.;
   float e=smoothstep(0.,.03,x)*smoothstep(1.,.95,x);float a=texture(uNoise,vec3(x*.45+uRing.z,.3,.7)).r,b=texture(uNoise,vec3(x*2.1+uRing.z,.1,.2)).g,c=texture(uNoise,vec3(x*7.,.6,uRing.z)).g;c+=(texture(uNoise,vec3(x*31.,.2,uRing.z)).g-.5)*smoothstep(.02,.004,w);
   float f=smoothstep(.22,.7,a)*mix(1.,smoothstep(.25,.75,b),.65)*mix(1.,.55+.9*c,.6*smoothstep(.05,.01,w));
@@ -333,6 +333,8 @@ void main(){vec3 rd=normalize(vR);float b=dot(rd,uC);vec3 pc=rd*b-uC;float dp=le
     for(int i=0;i<3;i++){float I=uFl[i].w;if(I>.004){float dd=dot(on,uFl[i].xyz)-1.;float gg=exp(dd*48.);if(gg>.003){vec3 q=on*.62+uFl[i].zxy;vec3 wb=(texture(uNoise,q*3.4).rga-.5)*.09+(texture(uNoise,q*9.).gar-.5)*.02;float n=texture(uNoise,q*1.15+wb).r,n2=texture(uNoise,q*2.9+wb*2.+.3).r;
       float ev=abs(n-.5);float vein=smoothstep(.007,.0,ev)+.3*smoothstep(.045,.0,ev)+.5*smoothstep(.014,.0,abs(n2-.5))*smoothstep(.075,.0,ev);float cd=max(cl,uGas*(.35+.65*texture(uNoise,q*vec3(1.6,4.5,1.6)+wb).r));
       col+=uFlC*I*cd*(gg*(.1+1.5*pow(texture(uNoise,q*3.+wb).g,2.))+vein*exp(dd*95.)*1.7)*mix(.95,.42,smoothstep(-.1,.4,g));}}}
+    /* the light of something blowing up nearby: where, and how strong */
+    if(uPop.w>0.){vec3 z=uPop.xyz-rd*ts;float q=dot(z,z);col+=mix(al,vec3(.8),cl*.9)*vec3(1.6,.95,.48)*uPop.w*max(dot(bn,z/sqrt(q)),0.)/q;}
     alpha=cov;col*=cov;}
   if(uAtmH>0.){float Ra=uR*(1.+uAtmH*4.5);if(dp<Ra&&b+Ra>0.){float ha=sqrt(Ra*Ra-dp*dp);float t0=max(b-ha,0.),t1=min(b+ha,dp<uR&&b>0.?b-sqrt(uR*uR-dp*dp):1e9);
     /* a globe we have already flown past is behind the eye: it cannot cut this ray short. Without the b test the path came

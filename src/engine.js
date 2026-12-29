@@ -178,14 +178,22 @@
     /* set pieces compile the first time a destination needs one; the warp holds until it is ready */
     const propP = {},
       propProg = (id) =>
-        propP[id] || (propP[id] = prog('prop:' + id, S.VS_BODY, WARP_OBJECTS[id].fs)),
-      /* the programs a place needs: the battle station's weapon is one of its own */
-      parts = (w) => w.props.flatMap((p) => (p.id === 'battle' ? [p.id, 'laser'] : [p.id])),
+        propP[id] ||
+        (propP[id] = prog('prop:' + id, WARP_OBJECTS[id].vs || S.VS_BODY, WARP_OBJECTS[id].fs)),
+      /* the programs a place needs: the battle station's weapon and its end are programs of their own */
+      parts = (w) =>
+        w.props.flatMap((p) => (p.id === 'battle' ? [p.id, 'laser', 'blast', 'sparks'] : [p.id])),
       whirl = (p) => p.id === 'wormhole' && p.par[0] > 0.5;
     /* What a tap sets off. Times are seconds at this place, kept in world.fx.
        The weapon: the dish lights, eight beams leave its edge and meet, the light builds there, then the main beam goes out,
-       holds, and dies away. */
+       holds, and dies away. Tapped again before that beam leaves, it overloads instead and blows up. */
     const FIRED = 6,
+      CHARGE = 3.2,
+      TWICE = 0.35 /* a double tap is one tap */,
+      OVER = 1.4,
+      GONE = 0.12 /* the flash covers the station by now */,
+      BOOM = 40,
+      SPARKS = 6000,
       OPENS = 2.8,
       SHUTS = 1.9;
     const weapon = (a) => {
@@ -200,6 +208,22 @@
         reach: 0.01 + 90 * Math.pow(clamp((a - 3.2) / 0.35, 0, 1), 2),
       };
     };
+    /* the weapon in an overload: the charge runs up to the brink, whatever it had reached, and past it. x: how far gone */
+    const strain = (from, a) => {
+      const x = clamp(a / OVER, 0, 1),
+        g = weapon(from + (CHARGE - 0.05 - from) * smooth(0, 0.6, x));
+      return { ...g, dish: Math.max(g.dish, x) + x, ball: g.ball + 2.4 * x * x, over: x };
+    };
+    /* the explosion, a seconds in. One flash, then a light that takes most of a minute to go */
+    const blast = (a) =>
+      a < 0 || a > BOOM
+        ? null
+        : {
+            gas: 0.8 + 1.5 * (1 - Math.exp(-a / 0.9)) + 0.07 * a,
+            ring: 0.9 + 8.5 * (1 - Math.exp(-a / 2.3)) + 0.28 * a,
+            flash: smooth(0, GONE, a) * Math.exp(-Math.max(0, a - GONE) * 3.2),
+            glow: Math.exp(-a / 17) * (1 - smooth(BOOM * 0.7, BOOM, a)),
+          };
     const mouth = (fx, t) => {
       const x = clamp((t - fx.at) / (fx.open ? OPENS : SHUTS), 0, 1),
         s = 1 - Math.pow(1 - x, 2);
@@ -708,7 +732,7 @@
     function upload(w) {
       parts(w).map(propProg);
       const hole = w.props.find(whirl);
-      w.fx = { fire: -1e9, open: !!hole && !hole.shut, at: -1e9, until: 0 };
+      w.fx = { fire: -1e9, over: -1, open: !!hole && !hole.shut, at: -1e9, until: 0 };
       let sn = 0;
       for (const s of w.streams) {
         s.first = sn;
@@ -974,7 +998,13 @@
       ];
       eye = cam;
       const fxT = cfg.reduce ? 1e9 : t,
-        gun = weapon(fxT - w.fx.fire);
+        /* seconds since the overload began and since it blew; -1 for not yet */
+        ov = w.fx.over < 0 ? -1 : fxT - w.fx.over,
+        ba = ov < OVER ? -1 : ov - OVER,
+        gone = ba > GONE,
+        gun = gone ? null : ov < 0 ? weapon(fxT - w.fx.fire) : strain(w.fx.over - w.fx.fire, ov),
+        boom = blast(ba);
+      const base = w.props.find((p) => p.id === 'battle');
       const V = { uAxis: axis, uBasis: basis, uTan: tan, uRes: [W, H], uT: t, uNoise: noise };
       const rocks = w.rocks && groups.length,
         ms = rocks ? msaa() : null;
@@ -1118,7 +1148,8 @@
       };
       const order = w.bodies.map((b) => ({ b, c: sub(b.pos, cam) }));
       for (const p of w.props)
-        order.push({ p, b: { r: p.r * p.occ }, c: sub(p.pos, p.far ? farCam : cam) });
+        if (!(gone && p === base))
+          order.push({ p, b: { r: p.r * p.occ }, c: sub(p.pos, p.far ? farCam : cam) });
       const anchor = w.rocks && w.rocks.around;
       order.forEach((o) => (o.d = len(o.c)));
       order.sort((a, b) => b.d - a.d);
@@ -1136,7 +1167,7 @@
             const m = mouth(w.fx, fxT);
             if (m.y <= 0 && m.z <= 0) continue;
             par = [1, m.y, m.z, 0];
-          } else if (gun && p.id === 'battle') par = [gun.dish, gun.ball, gun.beam, 0];
+          } else if (gun && p.id === 'battle') par = [gun.dish, gun.ball, gun.beam, gun.over || 0];
           const L = p.light || (w.trueLight ? nrm(sun.dir) : key);
           if (
             use(propProg(p.id), {
@@ -1205,6 +1236,14 @@
           uGlow: b.glow || [0, 0, 0],
           uAmbC: w.amb,
           uAmb: 1,
+          uPop: boom
+            ? [
+                ...sub(base.pos, cam),
+                (boom.flash * 60 + 34 * smooth(0, GONE, ba) * boom.glow * Math.exp(-ba / 7)) *
+                  base.r *
+                  base.r,
+              ]
+            : [0, 0, 0, 0],
           uEmis: b.lava ? 1 : b.city ? 2 : 0,
           uCloudRot: t * b.spin * 0.7,
           uAtmH: b.atmH,
@@ -1219,7 +1258,7 @@
       if (!did) rockPass(0);
       rockPass(1);
       if (gun) {
-        const p = w.props.find((p) => p.id === 'battle');
+        const p = base;
         gl.blendFunc(gl.ONE, gl.ONE);
         /* the beam runs out past the camera, so its box is the whole frame */
         if (
@@ -1231,10 +1270,32 @@
             uPx: px,
             uRot: turn(p.n, p.phase + t * p.spin).rot,
             uPar: [gun.eight, gun.ball, gun.beam, gun.reach],
-            uGlow: [gun.fade, 0, 0],
+            uGlow: [gun.fade, gun.over || 0, 0],
           })
         )
           quad();
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      }
+      if (boom) {
+        const p = base,
+          b = w.bodies[0],
+          X = {
+            ...V,
+            uC: sub(p.pos, cam),
+            uB: 1e4,
+            uR: p.r,
+            uRot: turn(p.n, p.phase + t * p.spin).rot,
+            uPar: [ba, boom.gas, boom.ring, boom.flash],
+            uGlow: [boom.glow, 0, 0],
+            uSeed: (w.seed % 97) * 0.37,
+            uBo: b ? [...sub(b.pos, cam), b.r] : [0, 0, 0, 0],
+          };
+        if (use(propProg('blast'), X)) quad();
+        gl.blendFunc(gl.ONE, gl.ONE);
+        if (use(propProg('sparks'), X)) {
+          gl.bindVertexArray(empty);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, SPARKS);
+        }
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       }
       if (ms) {
@@ -1708,11 +1769,12 @@
       st.leave = false;
       if (opts.onPhase) opts.onPhase(p, st);
     };
-    /* a place is not left while something in it is still going off, nor in the second after */
+    /* a place is not left while something in it is still going off, nor in the second after. The explosion holds only the
+       flight's own timing, for its first two seconds: Engage goes at once */
     const busy = () => !cfg.reduce && st.since < st.world.fx.until;
     function engage() {
       if (st.phase === 'loc') {
-        if (busy()) st.leave = true;
+        if (busy() && st.world.fx.over < 0) st.leave = true;
         else if (cfg.reduce) go('fadeOut');
         else {
           plan();
@@ -1728,7 +1790,8 @@
         go('fadeIn');
       }
     }
-    /* A tap on the picture, in page coordinates. Three things answer: the battle station fires, once in each place; the ringed
+    /* A tap on the picture, in page coordinates. Three things answer: the battle station fires, once in each place, and blows up
+       if tapped again while it charges; the ringed
        station opens the wormhole beyond it; an open wormhole shuts. True when the tap landed on one of them, also when it has
        nothing more to give, so the page can tell it from a tap on the sky. */
     function tap(px, py) {
@@ -1747,6 +1810,7 @@
         at = 1e9;
       for (const o of [...w.bodies, ...w.props]) {
         if (o.far || (whirl(o) && !fx.open && still)) continue;
+        if (o.id === 'battle' && fx.over >= 0 && t > fx.over + OVER) continue;
         const c = sub(o.pos, eye),
           l = len(c),
           near = dot(c, d),
@@ -1764,6 +1828,9 @@
         if (fx.fire < 0) {
           fx.fire = t;
           wait(FIRED);
+        } else if (fx.over < 0 && t - fx.fire >= TWICE && t - fx.fire < CHARGE) {
+          fx.over = t;
+          fx.until = t + OVER + 2;
         }
         return true;
       }

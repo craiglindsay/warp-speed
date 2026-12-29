@@ -73,8 +73,11 @@ vec4 hull(vec3 p,vec3 n,float px,out vec3 em){float r=length(p);em=vec3(0.);floa
   float ln=smoothstep(.0,.035,min(min(f1.x,1.-f1.x)*.7,min(f1.y,1.-f1.y)));float tone=.86+.15*h+.16*(h2-.5)*step(.35,h);vec3 al=vec3(.25,.255,.27)*tone*mix(.76,1.,ln);al*=.86+.28*N4(p*1.3).r;
   float eq=smoothstep(.075,.03,abs(p.y));al*=mix(1.,.72+.4*step(.5,h2),eq);if(r<.992)al*=.45;
   float R3=floor(la*300.);vec2 c3=vec2(floor(lo*cw*300.),R3);float fd=smoothstep(.0042,.0012,px);float w=step(.975-.05*eq,hs(c3+3.))*step(.42,hs(floor(c3/9.)+5.));em=vec3(1.,.86,.58)*w*1.6*fd+vec3(1.,.86,.58)*.007*(1.-fd)*N4(p*2.).g;if(r<.992)em+=vec3(.9,.8,.6)*.10;return vec4(al,.06);}
-/* uPar while the weapon fires: how far the dish is lit, the light where the eight beams meet, the light of the main beam */
+/* uPar while the weapon fires: how far the dish is lit, the light where the eight beams meet, the light of the main beam,
+   and how far gone an overload is */
 vec4 mat(vec3 p,vec3 n,float px,out vec3 em){vec4 a=hull(p,n,px,em);if(uPar.x+uPar.y+uPar.z<.001)return a;
+  /* overloading: cracks run out from the dish round to the far side, and what shows through them gets hotter */
+  if(uPar.w>0.){float k=smoothstep(0.,.5,uPar.w*2.9-length(p-DD*1.2)),v=abs(N4(p*.62+.17).r-.5),v2=abs(N4(p*1.9+.4).g-.5);float s=smoothstep(.030*k,.0,v)+.6*smoothstep(.030*k,.0,v2)*smoothstep(.16,.0,v);em+=k*uPar.w*(mix(vec3(1.5,.30,.04),vec3(2.6,1.7,.8),uPar.w)*s*1.6+vec3(1.,.28,.05)*exp(-v*22.)*.35*uPar.w);}
   vec3 ax=normalize(DD);if(length(p-DD*1.28)<.464&&dot(p,ax)<.955){vec3 q=normalize(p-DD*1.28);float an=acos(clamp(dot(q,-ax),-1.,1.));em+=vec3(.10,1.,.28)*uPar.x*(smoothstep(.045,.0,abs(an-.62))*.40+smoothstep(.14,.0,an)*.8+.02);}
   vec3 l=ax*1.16-p;float d2=dot(l,l),I=uPar.y*.055*max(dot(n,l),0.)/(d2*sqrt(d2)+.05);
   /* the beam is a line of light: four points on it stand in for the rest */
@@ -85,7 +88,7 @@ vec4 mat(vec3 p,vec3 n,float px,out vec3 em){vec4 a=hull(p,n,px,em);if(uPar.x+uP
 
   /* its weapon: eight beams from round the dish meet in front of it, a ball of light builds there, and one beam leaves.
      Drawn over the station and seen from any side. uPar: how far the eight have come, the ball, the main beam, its length.
-     uGlow.x: the strength of the eight */
+     uGlow.x: the strength of the eight, .y: green turning white-hot in an overload */
   free(
     'laser',
     `
@@ -100,9 +103,68 @@ void main(){vec3 rd=normalize(vR),ro=uRot*(-uC)/uR,d=uRot*rd,ax=normalize(DD),F=
   if(uPar.y>0.){vec3 q=near_(ro,d,F,F+ax*.001);float see=smoothstep(far+.10,far-.05,q.y),R=.045*uPar.y;c+=(W*2.6*smoothstep(R*1.25,R*.55,q.x)+G*(exp(-q.x/(R*1.5+.004))*1.5+exp(-q.x*5.5)*.20)*min(uPar.y,1.4))*see;}
   if(uPar.z>0.){vec3 q=near_(ro,d,F,F+ax*uPar.w);float see=smoothstep(far+.04,far-.02,q.y),w=max(.030*(.35+.65*uPar.z),uPx*q.y*.9);float run=.86+.14*sin(q.z*uPar.w*7.-uT*12.);
     c+=(W*2.4*exp(-pow(q.x/w,4.))+G*(exp(-q.x/(w*1.7))*1.2*run+exp(-q.x/(w*8.))*.16))*see*uPar.z;}
-  o=vec4(c,0.);}
+  o=vec4(c*mix(vec3(1.),vec3(4.2,1.15,.9),uGlow.y),0.);}
 `,
   );
+
+  /* its end. A flash, a ball of burning gas thrown out in fingers, and a flat ring that races away along the equator.
+     uPar: seconds since it went, radius of the gas, radius of the ring, the flash. uGlow.x: what is left of the light.
+     uBo: the planet it can pass behind, from the camera */
+  free(
+    'blast',
+    `
+uniform vec4 uBo;
+vec3 heat(float t){return mix(mix(vec3(.26,.022,.004),vec3(1.7,.46,.07),smoothstep(0.,.45,t)),vec3(3.1,2.3,1.35),smoothstep(.45,1.,t));}
+/* the ring between two depths along the ray */
+float ring(vec3 ro,vec3 d,float a,float b,float j,out float hot){hot=0.;if(b<=a)return 0.;float R=uPar.z,h=.035+.020*R,st=(b-a)/14.,s=0.;
+  for(int i=0;i<14;i++){float t=a+st*(float(i)+j);vec3 p=ro+d*t;float r=length(p.xz);vec2 q=p.xz/r;float y=(R-r)/R;if(y<-.08||y>.52)continue;float f=N4(vec3(q*.55,uSeed)).r,g=N4(vec3(q*2.3,y*.35+.2)).g;
+    float x=(R*(1.+(f-.5)*.07+(g-.5)*.03)-r)/R,w=.5*st*abs(dot(q,d.xz))/R+.004;if(x<-w||x>.46)continue;float k=N4(vec3(q*7.5,y*.6)).a;float e=exp(-p.y*p.y/(h*h));
+    float m=smoothstep(-w,.016+w,x)*(exp(-max(x,0.)*17.)*1.5+exp(-max(x,0.)*5.)*.34)*smoothstep(.46,.28,x)*(.04+3.*g*g*g*1.6+2.2*k*k*g*smoothstep(.0,.1,x))*e*smoothstep(.3,2.2,t);s+=m;hot+=m*exp(-x*12.);}
+  hot/=max(s,1e-4);return s*st/h;}
+void main(){vec3 rd=normalize(vR),ro=uRot*(-uC)/uR,d=uRot*rd,c=vec3(0.);float a,b,far=999.,A=0.,j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  if(ball(ro-uRot*(uBo.xyz-uC)/uR,d,uBo.w/uR,a,b))far=a;float dp=length(ro-d*dot(ro,d)),I=uGlow.x,T=uPar.x;
+  /* the ring's far and near halves, either side of a hollow middle */
+  float R=uPar.z*1.06,h=1.9*(.035+.020*uPar.z),fr=0.,nr=0.,fh=0.,nh=0.;float dy=abs(d.y)<1e-4?1e-4:d.y;float s0=(-h-ro.y)/dy,s1=(h-ro.y)/dy;
+  if(ball(ro,d,R*1.03,a,b)){float t0=max(min(s0,s1),a),t1=min(max(s0,s1),min(b,far));if(t1>t0){float A2=dot(d.xz,d.xz),B2=dot(ro.xz,d.xz),D2=B2*B2-A2*(dot(ro.xz,ro.xz)-R*R*.29);float m0=-B2/A2,m1=m0;if(D2>0.){D2=sqrt(D2)/A2;m0-=D2;m1+=D2;}
+    nr=ring(ro,d,t0,min(t1,m0),j,nh);fr=ring(ro,d,max(t0,m1),t1,j,fh);}}
+  /* the gas: fingers of it, hottest in the middle, thinning as they go */
+  float G=uPar.y;if(ball(ro,d,G*1.25,a,b)&&a<far){b=min(b,far);float st=(b-a)/22.,Tr=1.;for(int i=0;i<22;i++){vec3 p=ro+d*(a+st*(float(i)+.5));float r=length(p)/G;if(r>1.22||Tr<.02)continue;vec3 q=p/max(length(p),1e-3);
+      float f=N4(q*.75+uSeed).r*.62+N4(q*2.4+uSeed).g*.38;float e=min(.26+2.5*f*f,1.2);if(r>=e)continue;float n=N4(p/G*.95-q*T*.010+uSeed).r*.55+N4(p/G*2.7-q*T*.022).g*.45;float k=smoothstep(e,e*.35,r)*smoothstep(1.22,1.,r)*smoothstep(.32,.72,n+.20*exp(-T*1.2));if(k<=0.)continue;
+      float t=clamp((1.12-r/e*.62)*(.45+1.1*n)*exp(-T*.085)+.35*exp(-T*2.2),0.,1.);float al=1.-exp(-k*st/G*5.*(.25+.75*exp(-T*.16)));c+=Tr*al*heat(t)*(.16+.80*t*t)*I;Tr*=1.-al;}
+    A=(1.-Tr)*smoothstep(0.,.25,I);}
+  float rI=I*(.10+.90*exp(-T*.20))*.8;c+=(1.-A)*(1.-exp(-fr))*heat(.30+.52*fh+.18*exp(-T))*rI;c=c*(1.-.35*(1.-exp(-nr)))+(1.-exp(-nr))*heat(.30+.52*nh+.18*exp(-T))*rI;
+  /* the flash swallows the station whole */
+  float F=uPar.w,on=smoothstep(0.,.11,T);A=max(A,smoothstep(1.25,.98,dp)*on*(1.-smoothstep(.5,1.6,T)));
+  c+=F*(vec3(5.,4.5,3.8)*exp(-pow(dp/(.5+.8*on),3.))+vec3(1.9,1.15,.55)*exp(-dp*.95)*.5);c+=vec3(1.,.42,.12)*exp(-dp*dp/(G*G*1.3))*.09*I;o=vec4(c,A);}
+`,
+  );
+
+  /* and the sparks it throws every way. Each is a streak from where it was a moment ago to where it is, slowing and
+     cooling at a rate of its own */
+  free(
+    'sparks',
+    `
+in vec4 vK;in vec2 vU;
+void main(){float x=max(max(-vU.x,vU.x-vK.a),0.);o=vec4(vK.rgb*exp(-(x*x+vU.y*vU.y)*2.6)*mix(.12,1.,clamp((vU.x+.5)/(vK.a+.5),0.,1.)),0.);}
+`,
+  );
+  O.sparks.vs =
+    S.HEAD +
+    S.VIEW +
+    `
+uniform vec3 uC,uGlow;uniform float uR;uniform vec4 uPar,uBo;out vec3 vR;out vec4 vK;out vec2 vU;
+uvec4 rnd(uint n){uvec4 v=uvec4(n,n*7u+3u,n*13u+5u,n*29u+11u);v=v*1664525u+1013904223u;v.x+=v.y*v.w;v.y+=v.z*v.x;v.z+=v.x*v.y;v.w+=v.y*v.z;v^=v>>16u;v.x+=v.y*v.w;v.y+=v.z*v.x;v.z+=v.x*v.y;v.w+=v.y*v.z;return v;}
+float way(float t,float v){return .55+v*1.9*(1.-exp(-t/1.9))+v*.05*t;}
+void main(){vec4 a=vec4(rnd(uint(gl_InstanceID)))/4294967295.,b=vec4(rnd(uint(gl_InstanceID)+90001u))/4294967295.;vR=vec3(0.);vK=vec4(0.);vU=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;gl_Position=vec4(2.,2.,2.,1.);
+  float T=uPar.x,z=a.x*2.-1.,w=a.y*TAU;vec3 q=vec3(sqrt(1.-z*z)*vec2(cos(w),sin(w)),z);float v=a.z<.5?2.0+.75*a.w:mix(.35,4.4,pow(a.w,1.6)),L=mix(5.,24.,b.x*b.x);
+  vec3 W=q*uR,h=transpose(uBasis)*(uC+W*way(T,v)),e=transpose(uBasis)*(uC+W*way(max(T-.13,0.),v));float D=length(h);if(h.z>-.05||e.z>-.05)return;
+  vec3 g=normalize(h),c=transpose(uBasis)*uBo.xyz;float k=dot(g,c),H=k*k-dot(c,c)+uBo.w*uBo.w;if(H>0.&&k>0.&&k-sqrt(H)<D)return;
+  vec2 S=.5*uRes,A=h.xy/-h.z/uTan*S,B=e.xy/-e.z/uTan*S,m=A-B;float l=length(m);m=l>.01?m/l:vec2(1.,0.);
+  float big=b.y>.95?2.6:1.,full=(.0075+.010*b.z)*big*uR/-h.z/uTan.y*S.y,s=clamp(full,.9,uRes.y*.008);
+  vec2 P=mix(B,A,vU.x*.5+.5)+m*vU.x*s*1.6+vec2(-m.y,m.x)*vU.y*s*1.6;gl_Position=vec4(P/S,0.,1.);vU=vec2(mix(-1.6,l/s+1.6,vU.x*.5+.5),vU.y*1.6);
+  float t=exp(-T/(L*.55));vec3 K=mix(mix(vec3(.9,.10,.015),vec3(1.7,.62,.12),smoothstep(.05,.5,t)),vec3(2.4,2.1,1.6),smoothstep(.45,.95,t));
+  vK=vec4(K*exp(-T/L)*uGlow.x*min(1.,full/s*1.4)*(big>1.?1.8:1.25)*smoothstep(0.,.10,T)*(.22+.78*smoothstep(.2,2.4,T))*smoothstep(.3,1.6,D/uR),l/s);}
+`;
 
   /* deep-space station: core, habitat ring, docking ring, three pairs of curved pylons */
   solid(
