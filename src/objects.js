@@ -14,7 +14,7 @@ float bx(vec3 p,vec3 b){vec3 q=abs(p)-b;return length(max(q,0.))+min(max(q.x,max
 float b2(vec2 p,vec2 b){vec2 q=abs(p)-b;return length(max(q,0.))+min(max(q.x,q.y),0.);}
 float cy(vec3 p,float r,float h){return b2(vec2(length(p.xz),p.y),vec2(r,h));}
 vec2 pol(vec2 v,float n,out float id){float a=atan(v.y,v.x)/TAU*n;id=floor(a+.5);a=(a-id)*TAU/n;return length(v)*vec2(cos(a),sin(a));}
-vec3 sky(vec3 d){vec3 c=texture(uSky,d).rgb;return c*c*2.;}
+vec3 sky(vec3 d){vec4 c=texture(uSky,d);return (c.rgb*c.rgb+c.a*c.a)*2.;}
 bool ball(vec3 ro,vec3 d,float r,out float a,out float b){float k=dot(ro,d),h=k*k-dot(ro,ro)+r*r;a=b=0.;if(h<0.)return false;h=sqrt(h);a=max(-k-h,0.);b=-k+h;return b>0.;}
 `;
   /* sphere tracing with a pixel-wide soft edge, so no multisampling is needed. map() is inlined three times only. */

@@ -29,7 +29,11 @@
       [1.1, 0.03, 0.16],
     ],
   ];
-  const TIERS = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
+  /* share of the quality setting's resolution. The steps past 1 are for Auto on a sharp screen with a GPU to spare */
+  const TIERS = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.15, 1.3, 1.5, 1.7],
+    SHARP = 5760000,
+    FAINT = 48000,
+    TWIST = 3;
 
   function create(canvas, opts) {
     const gl = canvas.getContext('webgl2', {
@@ -161,6 +165,7 @@
     P.rayH = prog('ray:shell', F, S.FS_RAYH);
     P.skyDraw = prog('sky', F, S.FS_SKYDRAW);
     P.star = prog('star', S.VS_STAR, S.FS_STAR);
+    P.faint = prog('faint', S.VS_FAINT, S.FS_STAR);
     P.planet = prog('planet', S.VS_BODY, S.FS_PLANET);
     P.sun = prog('sun', S.VS_BODY, S.FS_SUN);
     P.hole = prog('hole', S.VS_BODY, S.FS_HOLE);
@@ -755,22 +760,26 @@
       }
       T = null;
     }
-    const q = { tier: 6, maxPx: 2073600, auto: true, samples: 4 };
+    const q = { tier: 6, top: 6, hold: 1500, maxPx: 2073600, auto: true, samples: 4 };
     function size() {
       const r = canvas.getBoundingClientRect();
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       let w = Math.max(2, r.width * dpr),
         h = Math.max(2, r.height * dpr);
-      const k = Math.min(1, Math.sqrt(q.maxPx / (w * h)));
+      const s = TIERS[q.tier],
+        base = Math.min(1, Math.sqrt(q.maxPx / (w * h))),
+        most = q.auto ? Math.min(1, Math.sqrt(SHARP / (w * h))) : base,
+        k = Math.min(most, base * Math.max(1, s));
+      const up = TIERS.findIndex((x) => x >= 1 && base * x >= most * 0.999);
+      q.top = up < 0 ? TIERS.length - 1 : up;
       w = Math.round(w * k);
       h = Math.round(h * k);
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
       }
-      const s = TIERS[q.tier],
-        rw = Math.max(2, Math.round(w * s)),
-        rh = Math.max(2, Math.round(h * s));
+      const rw = Math.max(2, Math.round(w * Math.min(1, s))),
+        rh = Math.max(2, Math.round(h * Math.min(1, s)));
       if (T && rw === W && rh === H) return;
       freeT();
       W = rw;
@@ -798,7 +807,7 @@
     }
     function msaa() {
       if (T.ms || !hf) return T.ms;
-      const n = Math.min(q.samples, gl.getParameter(gl.MAX_SAMPLES));
+      const n = Math.min(W * H > 3.7e6 ? 2 : 4, q.samples, gl.getParameter(gl.MAX_SAMPLES));
       if (n < 2) return null;
       const f = gl.createFramebuffer(),
         c = gl.createRenderbuffer(),
@@ -957,6 +966,18 @@
           ? Math.min(800, w.starCount)
           : w.starCount,
       );
+      if (Math.abs(stretch[0]) + Math.abs(stretch[0] - stretch[1]) < 0.28) {
+        use(P.faint, {
+          ...V,
+          uSky: skyCube.t,
+          uStretch: stretch,
+          uStarGain: w.stars,
+          uBand: [...w.sky.band, w.sky.bandAmt],
+          uSeedI: Math.abs(w.sky.seed[0] * 1e6) | 0,
+        });
+        gl.bindVertexArray(empty);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, FAINT);
+      }
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       const px = (2 * tan[1]) / H;
       const sun = w.suns[0],
@@ -1385,13 +1406,15 @@
       full();
       const k = w.trail;
       if (k && ready(P.trail)) {
+        /* a tighter spiral needs more pieces to stay a curve */
+        const seg = tw[0] || tw[1] ? Math.ceil(28 * Math.max(1, Math.abs(tw[0]))) : 1;
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE);
         use(P.trail, {
           uRes: [W, H],
           uT: t,
           uTw: tw,
-          uSeg: tw[0] || tw[1] ? 28 : 1,
+          uSeg: seg,
           uSpeed: k.speed,
           uLen: k.len * clamp(v, 0.35, 2.6),
           uWidth: k.width,
@@ -1403,7 +1426,7 @@
           uFocus: fo,
         });
         gl.bindVertexArray(empty);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, tw[0] || tw[1] ? 58 : 4, k.n);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, seg * 2 + 2, k.n);
         gl.disable(gl.BLEND);
       }
     }
@@ -1560,9 +1583,13 @@
       st.acc = ac ? (v0 * R.r(0.45, 0.95)) / cfg.warpDur : 0;
       st.wt = st.seed;
       st.burn = Math.floor(R() * BURN.length);
-      st.spin = w.spin || R.sign();
-      st.twA = tw ? st.spin * R.r(0.45, 0.95) : 0;
-      st.twR = tw ? Math.sign(st.twA) * R.r(0, 0.35) : 0;
+      /* how far a twisting warp is wound, either way. 1 is a moderate corkscrew. The vortex turns the way the twist does,
+         unless there is too little twist to see */
+      st.twist = tw ? R.r(-TWIST, TWIST) : 0;
+      const wound = Math.abs(st.twist);
+      st.spin = wound > 0.3 ? Math.sign(st.twist) : w.spin || R.sign();
+      st.twA = st.twist * 0.7;
+      st.twR = Math.sign(st.twist) * R.r(0, 0.35) * Math.min(1.5, wound);
     }
     function fly(dt) {
       if (!st.fl) return;
@@ -1625,6 +1652,7 @@
       [
         P.skyDraw,
         P.star,
+        P.faint,
         P.planet,
         P.sun,
         P.hole,
@@ -1807,6 +1835,8 @@
           calm = 0;
           if (++perf.slow > 40 && q.tier > 0) {
             q.tier--;
+            /* each time the same step proves too much, wait twice as long before trying it again */
+            q.hold = q.ceil === q.tier ? Math.min(q.hold * 2, 24000) : 1500;
             q.ceil = q.tier;
             perf.slow = 0;
             perf.frames = 30;
@@ -1814,7 +1844,7 @@
         } else {
           perf.slow = Math.max(0, perf.slow - 1);
           const room = perf.gpu != null ? perf.gpu < 9 : perf.ms < 17.2;
-          if (room && ++calm > (q.ceil === q.tier ? 1500 : 360) && q.tier < 6) {
+          if (room && ++calm > (q.ceil === q.tier ? q.hold : 240) && q.tier < q.top) {
             q.tier++;
             calm = 0;
             perf.frames = 30;
@@ -1859,7 +1889,7 @@
       setQuality(k) {
         const m = {
           auto: [2073600, true, 6, 4],
-          ultra: [3686400, false, 6, 4],
+          ultra: [SHARP, false, 6, 4],
           high: [2073600, false, 6, 4],
           low: [1040000, false, 3, 0],
         }[k];
@@ -1868,6 +1898,7 @@
         q.tier = m[2];
         q.samples = m[3];
         q.ceil = null;
+        q.hold = 1500;
         freeT();
         W = H = 0;
       },

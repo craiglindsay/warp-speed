@@ -46,6 +46,9 @@ float gn(vec3 p){
   return r;}
 float fbm(vec3 p,int n){float a=.5,s=0.;for(int i=0;i<n;i++){s+=a*gn(p);p=p*2.03+vec3(7.1,3.7,5.3);a*=.5;}return s*1.6;}
 float ridge(vec3 p,int n){float a=.5,s=0.;for(int i=0;i<n;i++){float v=1.-abs(gn(p))*1.8;s+=a*v*v;p=p*2.07+vec3(3.1,8.7,1.3);a*=.5;}return s;}
+/* fbm carried along by a swirl q. Swirling the grain as hard as the shape combs it into the parallel lines of marbled paint,
+   so each finer octave follows the swirl less: the clouds turn, and their puffs stay round */
+float swirled(vec3 p,vec3 q,float w,float F,int n){float a=.5,s=0.;vec3 o=vec3(0.);for(int i=0;i<n;i++){s+=a*gn((p+q*w)*F+o);F*=2.03;o=o*2.03+vec3(7.1,3.7,5.3);w*=.66;a*=.5;}return s*1.6;}
 uniform int uFace;uniform float uSize;
 vec3 dirAt(vec2 fc){vec2 q=fc/uSize*2.-1.;float u=q.x,v=q.y;vec3 d;
   if(uFace==0)d=vec3(1.,-v,-u);else if(uFace==1)d=vec3(-1.,-v,u);else if(uFace==2)d=vec3(u,1.,v);
@@ -93,17 +96,19 @@ vec3 galaxies(vec3 d,vec3 col,float den){for(int i=0;i<3;i++){vec4 X=uGx[i];if(X
 void main(){
   vec3 d=cubeDir();vec3 p=d*uNeb.z+uSeed;
   vec3 q;for(int i=0;i<3;i++)q[i]=fbm(p+float(i)*19.3,4);
-  vec3 s=p+q*1.9;
-  float n=fbm(s,7),m=fbm(d*uNeb.z*.55+uSeed*1.3+9.,3);
-  float den=smoothstep(.55-uNeb.x,1.25-uNeb.x*.35,.5+n*.75+m*1.15);
-  float fil=pow(clamp(ridge(s*1.6+4.,5),0.,1.2),3.2);
-  float dust=smoothstep(.02,.5,fbm(s*1.35+vec3(31.,7.,13.),6)+.12);
+  float n=swirled(p,q,1.9,1.,7),m=fbm(d*uNeb.z*.55+uSeed*1.3+9.,3);
+  /* billows, not ridges: round lit tops with soft hollows between them */
+  float puff=0.,ba=.44;float bf=1.5,bw0=1.25;for(int i=0;i<7;i++){puff+=ba*abs(gn((p+q*bw0)*bf+4.+float(i)*13.7))*1.9;bf*=2.07;bw0*=.58;ba*=.60;}
+  /* they also fray the edge of the cloud, so it ends in tufts and not in a gradient */
+  float den=smoothstep(.55-uNeb.x,1.25-uNeb.x*.35,.5+n*.75+m*1.15+(puff-.42)*.85);
+  float fil=pow(clamp(.02+puff*1.35+n*.5,0.,1.25),2.2);
+  float dust=smoothstep(.02,.5,swirled(p+vec3(23.,5.,10.),q,1.9,1.35,6)+.12);
   float hue=clamp(.5+q.x*1.3+m*.6,0.,1.);
   vec3 c=mix(uC1,uC2,smoothstep(.25,.75,hue));c=mix(c,uC3,smoothstep(.55,1.,.5+q.y*1.6)*.75);
   vec3 col=c*den*(.22+.95*fil)*uNeb.w;
   col+=mix(c,vec3(1.,.93,.86),.45)*pow(den,3.)*pow(max(.5+n,0.),4.)*.5*uNeb.w;
   col*=mix(1.,.10,dust*smoothstep(.05,.6,den));
-  float wis=clamp(.5+fbm(s*2.7+vec3(5.,2.,8.),6)*1.25,0.,1.3);col*=.18+1.45*wis*wis;
+  float wis=clamp(.52+swirled(p+vec3(5.,2.,8.),q,.7,2.9,6)*1.45,0.,1.3);col*=.18+1.45*wis*wis;
   float lm=dot(col,vec3(.33));col*=lm/(lm+.045);col=mix(vec3(lm),col,.96);col=max(col,0.);
   /* the band: our own galaxy edge-on, with its dust lane */
   float bh=dot(d,uBand.xyz);float bw=exp(-bh*bh*26.),lane=fbm(d*5.+uSeed,6);
@@ -123,13 +128,14 @@ void main(){
     col=col*(1.-.6*disc)+gc*disc*(.10+1.35*arm)*(.65+.9*tn)*mix(.25,1.,dl)*.85+vec3(1.,.45,.60)*spots*disc*4.+vec3(1.,.86,.66)*bul*1.5;
   }
   col=galaxies(d,col,den);
-  /* faint unresolved stars; the bright ones are geometry, because they have to stretch */
-  for(int l=0;l<3;l++){float f=l==0?70.:l==1?120.:190.;vec3 g=d*f;ivec3 c3=ivec3(floor(g))+l*977;vec3 h=hash3(c3);
+  /* faint stars, kept apart in alpha. A map this size is magnified on a sharp screen, so the sky never shows them directly:
+     they are for what bends or smears it (a black hole, a lens, a jump). FAINT draws the ones you look at */
+  float st=0.;for(int l=0;l<3;l++){float f=l==0?70.:l==1?120.:190.;vec3 g=d*f;ivec3 c3=ivec3(floor(g))+l*977;vec3 h=hash3(c3);
     vec3 sp=normalize(floor(g)+.25+.5*h);float ds=length(d-sp)*uSize*.62;
     vec3 h2=hash3(c3+ivec3(91,17,53));float br=pow(h2.x,l==0?90.:46.)*(.5+2.2*bw*uBand.w)*(1.-.7*den);
-    col+=mix(vec3(.6,.75,1.),vec3(1.,.8,.6),h2.y)*br*exp(-ds*ds*.9)*.9;}
+    st+=br*exp(-ds*ds*.9)*.8;}
   vec3 dn=(hash3(ivec3(gl_FragCoord.xy,uFace+7))-.5)/255.;
-  o=vec4(sqrt(clamp(col*.5,0.,1.))+dn,1.);}
+  o=vec4(sqrt(clamp(col*.5,0.,1.))+dn,sqrt(clamp(st*.5,0.,1.)));}
 `;
 
   /* ---- bake: solid worlds ---- three small passes instead of one big one. HLSL inlines every
@@ -236,8 +242,8 @@ void main(){vec2 n=gl_FragCoord.xy/uRes*2.-1.;vec3 v=normalize(vec3(n*uTan,-1.))
     for(int i=0;i<3;i++){float I=uFl[i].w;if(I>.004){float d=dot(w,uFl[i].xyz)-1.;float g=exp(d*70.);if(g>.003){float gas=sqrt(min(dot(c,vec3(.33)),1.));vec3 q=w*.8+uFl[i].yzx;vec3 wb=(texture(uNoise,q*2.6).rga-.5)*.10+(texture(uNoise,q*7.).gar-.5)*.022;
       float n=texture(uNoise,q*.75+wb).r;float n2=texture(uNoise,q*1.9+wb*2.+.3).r;float e=abs(n-.5);float vein=smoothstep(.0055,.0,e)+.28*smoothstep(.035,.0,e)+.5*smoothstep(.010,.0,abs(n2-.5))*smoothstep(.055,.0,e);
       c+=uFlC*I*gas*(g*(.15+1.3*pow(texture(uNoise,q*2.1+wb).r,2.))*.62+vein*exp(d*150.)*1.5);}}}}
-  else{c=vec3(0.);float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));mat3 M=axis();v=transpose(M)*v;M=uBasis*M;
-    for(int i=0;i<7;i++){vec3 k=textureLod(uSky,M*zoom(v,mix(uStretch.x,uStretch.y,(float(i)+j)/7.)),0.).rgb;c+=k*k;}c/=7.;}
+  else{c=vec3(0.);float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));mat3 M=axis();v=transpose(M)*v;M=uBasis*M;float sf=smoothstep(.02,.28,len+abs(uStretch.x));
+    for(int i=0;i<7;i++){vec4 k=textureLod(uSky,M*zoom(v,mix(uStretch.x,uStretch.y,(float(i)+j)/7.)),0.);c+=k.rgb*k.rgb+k.a*k.a*sf;}c/=7.;}
   o=vec4(c*2.*uSkyGain,1.);}
 `;
 
@@ -252,13 +258,32 @@ vec2 pr(mat3 M,vec3 v,float s){float c=clamp(-v.z,-.9999,1.);float k=sqrt((1.-c)
 void main(){vec3 v=transpose(uBasis)*aDir.xyz;vec2 px=2./uRes;
   mat3 M=axis();v=transpose(M)*v;vec2 h=pr(M,v,uStretch.x),t=pr(M,v,uStretch.y);vec2 dl=(h-t)/px;float len=length(dl);vec2 ax=len>.01?dl/len:vec2(1.,0.);
   float tw=1.+.22*sin(uT*(2.+aCol.w*5.)+aDir.w*40.)*step(len,2.);
-  float rad=(1.1+aDir.w*2.3)*max(uRes.y/1080.,.6);float w=rad*mix(3.2,1.9,smoothstep(4.,30.,len));
+  float rad=max((.80+aDir.w*2.6)*max(uRes.y/1080.,.6),1.05);float w=rad*mix(3.2,1.9,smoothstep(4.,30.,len));
   /* past the first 800 stars fade out as the streaks lengthen: overdraw is what a jump costs */
   if(gl_InstanceID>=800)tw*=1.-smoothstep(.02,.28,abs(uStretch.x-uStretch.y)+abs(uStretch.x));int i=gl_VertexID;vec2 c=vec2(i&1,i>>1)*2.-1.;
   vec2 mid=(h+t)*.5;vec2 off=ax*c.x*(len*.5+w)+vec2(-ax.y,ax.x)*c.y*w;
   gl_Position=vec4(mid+off*px,0.,1.);if((uStretch.x==uStretch.y&&v.z>-.05)||v.z>.55)gl_Position=vec4(2.,2.,2.,1.);
   vP=vec2(c.x*(len*.5+w),c.y*w)/rad;vS=vec2(len*.5/rad,rad);
   vC=aCol.rgb*aDir.w*tw*uStarGain/(1.+min(len/rad,60.)*.035);}
+`;
+  /* the faint ones: no buffer, each places itself from its own number, so they are as sharp as the screen. They gather in the
+     band, go dim behind gas, and give way to the smeared map as a jump begins */
+  const VS_FAINT =
+    HEAD +
+    VIEW +
+    AXIS +
+    `
+uniform samplerCube uSky;uniform vec2 uStretch;uniform float uStarGain;uniform vec4 uBand;uniform int uSeedI;out vec2 vP;out vec3 vC;flat out vec2 vS;
+uvec3 pcg(uvec3 v){v=v*1664525u+1013904223u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;v^=v>>16u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;return v;}
+void main(){gl_Position=vec4(2.,2.,2.,1.);vP=vec2(0.);vC=vec3(0.);vS=vec2(0.,1.);
+  uvec3 id=pcg(uvec3(gl_InstanceID,uSeedI,77));vec3 h=vec3(id)*(1./4294967295.);float z=h.x*2.-1.,a=h.y*TAU,r=sqrt(max(1.-z*z,0.));vec3 d=vec3(r*cos(a),z,r*sin(a));
+  vec3 v=transpose(uBasis)*d;if(v.z>-.15)return;
+  if(uStretch.x!=0.||uStretch.y!=0.){mat3 M=axis();vec3 w=transpose(M)*v;float c=clamp(-w.z,-.9999,1.);float k=min(sqrt((1.-c)/(1.+c))*exp((uStretch.x+uStretch.y)*.5),.80);float k2=k*k;v=M*vec3(w.xy/max(length(w.xy),1e-5)*2.*k/(1.+k2),-(1.-k2)/(1.+k2));if(v.z>-.05)return;}
+  vec2 p=v.xy/-v.z/uTan;if(abs(p.x)>1.02||abs(p.y)>1.02)return;
+  vec3 h2=vec3(pcg(id))*(1./4294967295.);float b=pow(h.z,5.);float bh=dot(d,uBand.xyz);float bw=exp(-bh*bh*26.)*uBand.w;if(h2.y>.42+.9*bw)return;
+  vec3 g=textureLod(uSky,d,0.).rgb;float gas=dot(g*g,vec3(.67));
+  float rad=max((.62+.55*b)*max(uRes.y/1080.,.6),1.);int i=gl_VertexID;vP=(vec2(i&1,i>>1)*2.-1.)*2.6;gl_Position=vec4(p+vP*rad*2./uRes,0.,1.);
+  vC=mix(vec3(.66,.80,1.1),vec3(1.1,.84,.62),h2.x)*(.10+.80*b)*uStarGain*(1.-.85*smoothstep(.03,.45,gas))*(1.-smoothstep(.02,.28,abs(uStretch.x-uStretch.y)+abs(uStretch.x)));}
 `;
   const FS_STAR =
     HEAD +
@@ -380,7 +405,7 @@ void main(){vec3 rd=normalize(vR);vec3 p=-uC/uR;float b=dot(p,rd);float B=uB/uR;
       float den=smoothstep(0.,.07,x)*pow(1.-x,1.5)*smoothstep(.28,.80,n)*1.35;vec3 vel=normalize(cross(uN,k));float dop=1.+.62*dot(vel,-normalize(v))/sqrt(kr*.45);
       vec3 em=mix(uHot,uCool,smoothstep(0.,.75,x))*pow(max(dop,.05),2.6)*(1.75/(1.+x*4.));col+=tr*em*den;tr*=1.-min(den*.8,.95);}}
     p=q;if(tr<.02)break;}
-  if(!cap){vec3 s=textureLod(uSky,normalize(v),0.).rgb;col+=tr*s*s*2.*smoothstep(1.35,1.9,rm);}
+  if(!cap){vec4 s=textureLod(uSky,normalize(v),0.);col+=tr*(s.rgb*s.rgb+s.a*s.a)*2.*smoothstep(1.35,1.9,rm);}
   float f=smoothstep(B,B*.72,imp);o=vec4(col*f,f);}
 `;
 
@@ -421,8 +446,9 @@ uniform vec3 uCam,uC1,uC2,uC3,uL,uSun;uniform float uDen,uCov;uniform vec4 uFl[3
 /* Smooth between texels. Plain filtering leaves creases, and the fold below stretches them into bundles of parallel lines. */
 vec4 N(vec3 q){float n=float(textureSize(uNoise,0).x);q=q*n+.5;vec3 i=floor(q),w=q-i;w=w*w*(3.-2.*w);return texture(uNoise,(i+w-.5)/n);}
 float base(vec3 p){return (N(p*.0088).r-.5)*2.3+(texture(uNoise,p*.0205+.3).r-.5)*.7;}
-float f(vec3 p,float t){vec4 q=N(p*.019+.6);vec3 w=(vec3(q.r,q.g,1.-q.r)-.5)*7.;float b=base(p+w*.5);
-  float l1=.60-N((p+w)*.0165).b,l2=.60-N((p+w*.6)*.041+.4).b,l3=.60-texture(uNoise,p*.097+.7).b;
+float f(vec3 p,float t){/* the fold turns slowly, which is what makes the banks roll. The small lobes ride it less than the big ones, or it would comb them */
+  vec4 q=N(p*.019+.6+vec3(0.,uT*.007,uT*.005));vec3 w=(vec3(q.r,q.g,1.-q.r)-.5)*7.;float b=base(p+w*.5);
+  float l1=.60-N((p+w*.9)*.0165).b,l2=.60-N((p+w*.35)*.041+.4).b,l3=.60-texture(uNoise,p*.097+.7).b;
   return b+l1*.62+l2*.27+l3*.10*exp(-t*.02)*smoothstep(6.,30.,t)-uCov-1.5*exp(-t*.050);}
 /* lamps buried in the cloud: one soft blob per cell of a very coarse lattice, some of them off */
 vec2 lamp(vec3 p){float d=texture(uNoise,p*.0052+.15).b;float on=texture(uNoise,p*.0040+.8).r;return vec2(exp(-d*d*7.)*smoothstep(.40,.60,on),on);}
@@ -432,7 +458,8 @@ void main(){vec2 n=gl_FragCoord.xy/uRes*2.-1.;vec3 rd=normalize(uBasis*vec3(n*uT
      would change in number from one pixel to the next and draw contour lines across the near banks. */
   for(int i=0;i<48;i++){if(t>135.)break;vec3 p=cam+rd*t;float v=f(p,t);bool first=!in_;
     if(first){if(v<0.){tp=t;ft=v;t+=clamp(-v*(5.+t*.10),.7+t*.022,9.+t*.05);continue;}
-      t=mix(tp,t,ft/(ft-v));p=cam+rd*t;v=0.;in_=true;k=0.;}
+      /* two looks at where the surface is. One guess is off by an amount that jumps from pixel to pixel */
+      float hi=t,hv=v;t=mix(tp,hi,ft/(ft-hv));float m=f(cam+rd*t,t);if(m<0.){tp=t;ft=m;}else{hi=t;hv=m;}t=mix(tp,hi,ft/(ft-hv));p=cam+rd*t;v=0.;in_=true;k=0.;}
     vec3 l=lp;float d=.04,sg=st;
     if(v<0.){sg*=vp/(vp-v);in_=false;tp=t;ft=v;}
     else{d=smoothstep(-.02,.26,v)*.97+.03;
@@ -658,6 +685,7 @@ void main(){vec2 u=gl_FragCoord.xy/uRes;vec3 c=texture(uTex,u).rgb+texture(uBloo
     FS_GAS,
     FS_SKYDRAW,
     VS_STAR,
+    VS_FAINT,
     FS_STAR,
     VS_BODY,
     FS_PLANET,
