@@ -8,6 +8,8 @@
       content="First-person flight between generated space scenes, with a different warp effect on every jump."
     />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <link rel="stylesheet" href="page.css" />
   </head>
   <body>
@@ -21,6 +23,20 @@
       <p id="pd"></p>
     </div>
     <div class="hud" id="hud" hidden></div>
+    <button
+      type="button"
+      class="full"
+      id="fs"
+      aria-pressed="false"
+      aria-label="Full screen"
+      title="Full screen (F)"
+      hidden
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path class="in" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
+        <path class="out" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" />
+      </svg>
+    </button>
     <form class="dock" id="dock" aria-label="Flight controls">
       <label>Warp<select id="warp"></select></label><label>Way in<select id="enter"></select></label
       ><label>Way out<select id="exit"></select></label

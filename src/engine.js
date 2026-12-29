@@ -73,6 +73,8 @@
       if (o.bad) return false;
       if (kp && !force && !gl.getProgramParameter(o.p, kp.COMPLETION_STATUS_KHR)) return false;
       if (!gl.getProgramParameter(o.p, gl.LINK_STATUS)) {
+        /* every query fails on a lost context: that is onLost's to report, not a bad shader */
+        if (gl.isContextLost()) return false;
         o.bad =
           (gl.getShaderInfoLog(o.v) || '') +
           (gl.getShaderInfoLog(o.f) || '') +
@@ -1511,19 +1513,24 @@
       fade: 1,
     };
     function pickWarp() {
-      if (cfg.warp !== 'random') return WARPS.find((w) => w.id === cfg.warp);
+      /* a warp this driver will not link is skipped, also when it was the one asked for */
+      const flies = (w) => ready(warpP[w.id]) || !warpP[w.id].bad;
+      const asked = WARPS.find((w) => w.id === cfg.warp);
+      if (asked && flies(asked)) return asked;
+      bag = bag.filter(flies);
       if (!bag.length) {
-        bag = WARPS.slice();
+        bag = WARPS.filter(flies);
         for (let i = bag.length - 1; i > 0; i--) {
           const j = Math.floor(R() * (i + 1));
           [bag[i], bag[j]] = [bag[j], bag[i]];
         }
-        if (st.warp && bag[bag.length - 1] === st.warp) bag.unshift(bag.pop());
+        if (bag.length > 1 && bag[bag.length - 1] === st.warp) bag.unshift(bag.pop());
       }
       return bag.pop();
     }
     function plan() {
       const w = pickWarp();
+      if (!w) return fail();
       st.warp = w;
       st.enter = cfg.enter === 'random' ? R.pick(w.enter) : cfg.enter;
       st.exit = cfg.exit === 'random' ? R.pick(w.exit) : cfg.exit;
@@ -1584,6 +1591,14 @@
       upload(w);
       planBake(w);
     }
+    /* nothing can be drawn on this device: stop for good and say so once */
+    function fail() {
+      if (dead) return;
+      dead = true;
+      cancelAnimationFrame(raf);
+      raf = 0;
+      if (opts.onFail) opts.onFail();
+    }
     const go = (p) => {
       st.phase = p;
       st.t = 0;
@@ -1630,16 +1645,18 @@
       const e = TR[st.enter].dur,
         x = TR[st.exit].dur;
       if (st.phase === 'boot') {
+        if (essentials.some((p) => p.bad)) return fail();
         if (essentials.map((p) => ready(p)).every(Boolean)) {
           if (!st.warp) {
             plan();
+            if (dead) return;
             newWorld();
           }
           if (cfg.reduce) {
             go('fadeWait');
           } else if (ready(warpP[st.warp.id])) {
             go('warp');
-          }
+          } else if (warpP[st.warp.id].bad) plan();
         }
         return;
       }
@@ -1756,6 +1773,7 @@
       }
       const c0 = performance.now();
       if (!paused) advance(dt);
+      if (dead) return;
       if (tq) timer();
       if (tq && qs.length < 4) {
         qa = gl.createQuery();

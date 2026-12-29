@@ -2,8 +2,12 @@
 //
 //   node tools/export-esm.mjs <output directory>
 //
+// The files are formatted by the receiving project's own prettier, and source.json beside them records
+// the commit they came from and a hash of each, so that project can test that nobody edited its copy.//
 // The page uses classic scripts so that index.html opens straight from disk, where browsers refuse
 // to load modules. This file is the only bridge between the two forms, so the engine has one source.
+import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,9 +52,27 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error('usage: node tools/export-esm.mjs <output directory>');
     process.exit(1);
   }
+  const git = (args) => execSync('git ' + args, { cwd: SRC, encoding: 'utf8' }).trim();
+  if (git('status --porcelain -- .')) {
+    console.error(
+      'src/ has uncommitted changes: commit them first, so source.json can name the commit',
+    );
+    process.exit(1);
+  }
   mkdirSync(out, { recursive: true });
+  const names = [];
   for (const [name, text] of Object.entries(exportAll())) {
     writeFileSync(join(out, name), text);
-    console.log(join(out, name));
+    names.push(name);
   }
+  execSync('npx --yes prettier --write ' + names.join(' '), { cwd: out, stdio: 'inherit' });
+  const sha256 = Object.fromEntries(
+    names.map((name) => {
+      const text = readFileSync(join(out, name), 'utf8').replaceAll('\r\n', '\n');
+      return [name, createHash('sha256').update(text).digest('hex')];
+    }),
+  );
+  const source = { commit: git('rev-parse HEAD'), sha256 };
+  writeFileSync(join(out, 'source.json'), JSON.stringify(source, null, 2) + '\n');
+  console.log(out + ' is at ' + source.commit);
 }

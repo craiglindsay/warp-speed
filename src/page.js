@@ -40,12 +40,25 @@
     $('place').classList.add('on');
   };
   const test = /[#]test$/.test(location.hash);
+  const sorry = (text) => {
+    $('dock').hidden = true;
+    $('place').hidden = true;
+    const m = document.createElement('div');
+    m.className = 'msg';
+    m.textContent = text;
+    document.body.append(m);
+  };
   const E = WarpEngine.create($('c'), {
     full: test,
     onLost() {
       $('fn').textContent = 'Graphics were reset';
       $('fa').textContent = 'Reloading when the browser allows it';
       $('c').addEventListener('webglcontextrestored', () => location.reload(), { once: true });
+    },
+    onFail() {
+      $('fn').textContent = '';
+      $('fa').textContent = '';
+      sorry('This device could not build the scene shaders, so there is nothing to show.');
     },
     onPhase(p, s) {
       if (p === 'warp' || p === 'enter') {
@@ -68,12 +81,7 @@
     },
   });
   if (!E) {
-    $('dock').hidden = true;
-    $('place').hidden = true;
-    const m = document.createElement('div');
-    m.className = 'msg';
-    m.textContent = 'This page needs WebGL 2, which this browser or device does not offer.';
-    document.body.append(m);
+    sorry('This page needs WebGL 2, which this browser or device does not offer.');
     return;
   }
   window.warp = E;
@@ -107,6 +115,25 @@
   };
   $('th').onclick = () => tog('th', 'hud');
   $('tm').onclick = () => motion(!E.cfg.reduce);
+  /* Full screen. iPhone gives it to video only, so the button is hidden there: the page already fills the window, and
+     opened from the Home Screen it has no browser bars. */
+  const root = document.documentElement,
+    ask = root.requestFullscreen || root.webkitRequestFullscreen,
+    isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const full = () => {
+    if (!ask) return;
+    const r = isFull()
+      ? (document.exitFullscreen || document.webkitExitFullscreen).call(document)
+      : ask.call(root, { navigationUI: 'hide' });
+    if (r) r.catch(() => {});
+  };
+  $('fs').hidden = !ask;
+  $('fs').onclick = full;
+  for (const e of ['fullscreenchange', 'webkitfullscreenchange'])
+    document.addEventListener(e, () => {
+      $('fs').setAttribute('aria-pressed', isFull());
+      $('fs').title = (isFull() ? 'Leave full screen' : 'Full screen') + ' (F)';
+    });
   let idle;
   const wake = () => {
     document.body.classList.remove('idle');
@@ -121,6 +148,7 @@
       e.preventDefault();
       E.engage();
     } else if (e.key === 't') tog('th', 'hud');
+    else if (e.key === 'f' && !e.ctrlKey && !e.metaKey) full();
   });
   setInterval(() => {
     if ($('hud').hidden) return;

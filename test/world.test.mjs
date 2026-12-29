@@ -89,3 +89,10 @@ test('the exported engine has its entry points', () => {
   assert.equal(typeof WarpEngine.create, 'function');
   assert.ok(Object.values(WARP_SHADERS).every((s) => typeof s === 'string' && s.length > 0));
 });
+
+test('the warp-drive licence is in a comment that minifiers keep', () => {
+  assert.match(
+    exportAll()['shaders.mjs'],
+    /\/\*! [^]*?github\.com\/ckorhonen\/warp-drive[^]*?Permission is hereby granted/,
+  );
+});

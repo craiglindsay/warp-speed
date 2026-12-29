@@ -16,8 +16,11 @@ First-person flight through generated space scenes, with a different warp effect
 | Input | Effect |
 |---|---|
 | Space | Engage, or leave warp early |
+| f | Full screen on or off |
 | t | Show or hide timings |
 | Bar at the bottom | Pick the warp, way in, way out, flight, destination, time at each stop and quality |
+
+Safari on iPhone gives full screen to video only, so the button is hidden there. Added to the Home Screen from a served copy, the page opens without the browser's bars.
 
 The bar hides after 4.5 seconds without input. Choices are kept in this browser.
 
@@ -47,7 +50,7 @@ npm run format    # prettier
 node tools/export-esm.mjs <directory>
 ```
 
-This writes the five engine files as ES modules. Change the engine here and export again; do not edit the exported copies.
+This writes the five engine files as ES modules, formatted by the receiving project's prettier, and `source.json` with the commit they came from and a hash of each. Commit changes to `src/` first. Change the engine here and export again; do not edit the exported copies.
 
 ## Third-party work
 

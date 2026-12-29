@@ -1,5 +1,5 @@
 /* Every GLSL program except the warps (warps.js) and the set pieces (objects.js). Raw WebGL2, no library. */
-/* The trail layer adapts the particle hash, palette and two-depth projection of
+/*! The trail layer adapts the particle hash, palette and two-depth projection of
    github.com/ckorhonen/warp-drive, used under this licence:
 
 MIT License
