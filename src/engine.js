@@ -1729,7 +1729,8 @@
       }
     }
     /* A tap on the picture, in page coordinates. Three things answer: the battle station fires, once in each place; the ringed
-       station opens the wormhole beyond it; an open wormhole shuts. True when something was set off. */
+       station opens the wormhole beyond it; an open wormhole shuts. True when the tap landed on one of them, also when it has
+       nothing more to give, so the page can tell it from a tap on the sky. */
     function tap(px, py) {
       const w = st.world,
         k = canvas.getBoundingClientRect();
@@ -1759,19 +1760,21 @@
       }
       if (!best) return false;
       const wait = (s) => (fx.until = Math.max(fx.until, t + s + 1));
-      if (best.id === 'battle' && fx.fire < 0) {
-        fx.fire = t;
-        wait(FIRED);
+      if (best.id === 'battle') {
+        if (fx.fire < 0) {
+          fx.fire = t;
+          wait(FIRED);
+        }
         return true;
       }
-      const open = best.id === 'ringbase' && !fx.open;
-      if (still && (open || (whirl(best) && fx.open)) && w.props.some(whirl)) {
+      if (best.id !== 'ringbase' && !whirl(best)) return false;
+      const open = best.id === 'ringbase';
+      if (still && open !== fx.open) {
         fx.open = open;
         fx.at = t;
         wait(open ? OPENS : SHUTS);
-        return true;
       }
-      return false;
+      return true;
     }
     const locReady = () =>
       [

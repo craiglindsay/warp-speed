@@ -105,7 +105,6 @@
   for (const k of ['warp', 'enter', 'exit', 'flight', 'kind', 'hold'])
     $(k).addEventListener('change', apply);
   $('qual').addEventListener('change', () => E.setQuality($('qual').value));
-  $('c').addEventListener('click', (e) => E.tap(e.clientX, e.clientY));
   $('dock').addEventListener('submit', (e) => {
     e.preventDefault();
     E.engage();
@@ -144,7 +143,14 @@
     clearTimeout(idle);
     idle = setTimeout(() => document.body.classList.add('idle'), 4500);
   };
-  for (const e of ['pointermove', 'pointerdown', 'keydown']) addEventListener(e, wake);
+  /* A finger on the picture brings the bar back only when it lands on nothing that answers */
+  for (const e of ['pointermove', 'pointerdown', 'keydown'])
+    addEventListener(e, (v) => {
+      if (v.target !== $('c') || !v.pointerType || v.pointerType === 'mouse') wake();
+    });
+  $('c').addEventListener('click', (e) => {
+    if (!E.tap(e.clientX, e.clientY)) wake();
+  });
   wake();
   addEventListener('keydown', (e) => {
     if (e.target.closest && e.target.closest('select,button')) return;
