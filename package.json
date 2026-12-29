@@ -2,6 +2,7 @@
   "name": "warp-speed",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "description": "First-person flight between generated space scenes, in raw WebGL2.",
   "scripts": {
     "test": "node --test",

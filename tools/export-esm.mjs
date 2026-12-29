@@ -1,4 +1,4 @@
-// Writes the engine as ES modules, for projects that bundle it (Fox's Warp Speed skin does).
+// Writes the engine as ES modules, for projects that bundle it.
 //
 //   node tools/export-esm.mjs <output directory>
 //

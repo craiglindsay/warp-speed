@@ -8,7 +8,7 @@ First-person flight through generated space scenes, with a different warp effect
 
 - 16 warp effects, 7 transitions that each run both into and out of warp, and 41 kinds of destination. Every destination is generated from a seed, so two visits to the same kind of place differ.
 - The next place is built while the warp is on screen, so arriving costs texture reads instead of noise.
-- On Auto quality the render resolution moves between 40% and 100% to hold 60 fps.
+- On Auto quality the render resolution starts at 1080p, climbs toward the screen's own (up to 5.8 megapixels) while there is room, and drops as far as 40% of 1080p to hold 60 fps.
 - With the system's reduced motion setting on, there is no flight: scenes are still and cross-fade.
 
 ## Controls
@@ -52,6 +52,6 @@ node tools/export-esm.mjs <directory>
 
 This writes the five engine files as ES modules, formatted by the receiving project's prettier, and `source.json` with the commit they came from and a hash of each. Commit changes to `src/` first. Change the engine here and export again; do not edit the exported copies.
 
-## Third-party work
+## License
 
-See `THIRD-PARTY-NOTICES.md`.
+MIT, see `LICENSE`. Work by others that this includes, and its licences: `THIRD-PARTY-NOTICES.md`.
