@@ -27,6 +27,35 @@ void main(){vec2 p=((gl_FragCoord.xy/uRes)*2.-1.)*vec2(uRes.x/uRes.y,1.)-uFocus;
       extra || {},
     );
 
+  /* Event stream's route: a course laid out in space and flown at one speed. Returns where the tube's centre is at each
+     depth ahead, measured from the way we are facing, plus the distance flown and how far we lean into the bend.
+     The course starts straight where the jump begins (age 0), and bend eases it straight again for the way out */
+  const WAY = { n: 28, z: 0.4, k: 1.175, light: 25 };
+  function ride(t, age, seed, bend) {
+    const V = 5.5,
+      s0 = t * V,
+      from = s0 - Math.max(0, age) * V + 3;
+    const at = (s) => {
+      const e = Math.min(1, Math.max(0, (s - from) / 18)),
+        w = e * e * (3 - 2 * e) * bend;
+      return [
+        w * (3.0 * Math.sin(s * 0.19 + seed) + 0.9 * Math.sin(s * 0.43 + seed * 1.7)),
+        w * (2.3 * Math.sin(s * 0.155 + seed * 2.3) + 0.8 * Math.sin(s * 0.37 + 1)),
+      ];
+    };
+    const o = at(s0),
+      a = at(s0 - 0.5),
+      b = at(s0 + 0.5),
+      way = new Float32Array(WAY.n * 2);
+    for (let i = 0, z = WAY.z; i < WAY.n; i++, z *= WAY.k) {
+      const c = at(s0 + z);
+      way[i * 2] = c[0] - o[0] - (b[0] - a[0]) * z;
+      way[i * 2 + 1] = c[1] - o[1] - (b[1] - a[1]) * z;
+    }
+    const lean = (a[0] + b[0] - 2 * o[0]) * 4 * 2.4;
+    return { uWay: way, uRun: [s0, -Math.max(-0.5, Math.min(0.5, lean))] };
+  }
+
   const LIST = [
     {
       id: 'starlines',
@@ -299,15 +328,30 @@ void main(){vec2 p=((gl_FragCoord.xy/uRes)*2.-1.)*vec2(uRes.x/uRes.y,1.)-uFocus;
       name: 'Event stream',
       after: 'Stargate SG-1',
       hue: 0.12,
-      trail: T(5, 160, 0.9, 0.25, 0.004, 0.7),
+      trail: null,
       tint: [0.55, 0.85, 1],
       enter: ['dissolve', 'vortex'],
       exit: ['dissolve', 'tunnel'],
-      src: `vec3 warp(vec2 p){vec3 c=vec3(0.);vec2 q=p;float r=length(q);float z=.5/(r+.06);for(int i=0;i<2;i++){vec2 b=vec2(sin(z*.75+uT*.85),cos(z*.62+uT*.66))*min(z,3.)*.085;q=p-b;r=length(q);z=.5/(r+.06);}
-  vec2 d=rot(uT*.22+z*.2)*(q/max(r,1e-3));vec3 k=vec3(d*.85,z*.62+uT*.62);float a=texture(uNoise,k).b,b1=texture(uNoise,k*2.1+vec3(.3,.1,uT*.05)).b;
-  float ca=pow(smoothstep(.35,.95,a),2.2)*1.5+pow(smoothstep(.35,.95,b1),2.5)*.9;float sw=N(vec3(d*.4,z*.18+uT*.3));
-  c=mix(vec3(.002,.018,.10),vec3(.01,.13,.44),smoothstep(.3,.7,sw))+vec3(.18,.62,1.)*ca*.95;float ring=pow(.5+.5*sin(z*5.+uT*7.),14.);c+=vec3(.3,.7,1.)*ring*.22;
-  c*=smoothstep(4.5,1.2,z)*(.4+.75*smoothstep(0.,1.,r));return c+vec3(.75,.93,1.)*(exp(-r*7.)*1.1+exp(-length(p)*6.)*1.5);}`,
+      path: ride,
+      /* a real bent tube, radius 1. uWay is where its centre lies at each depth, seen from where we are, so the loop only
+         measures how far the view ray is from it. The walls let light through: past a bend the ray leaves the tube, and
+         carries on to meet the next stretch from outside */
+      src: `uniform vec2 uWay[${WAY.n}];uniform vec2 uRun;
+vec4 wall(vec2 d,float z,float back,float edge){float s=uRun.x+z,near=1./(1.+z*z*.011),far=exp(-z*.05);vec3 k=vec3(rot(s*.07+uT*.16)*d*.85,s*.23);
+  float a=texture(uNoise,k).b,b=texture(uNoise,k*2.1+vec3(.3,.1,uT*.05)).b,ln=texture(uNoise,vec3(rot(s*.045)*d*2.3,s*.030)).g,sw=N(vec3(d*.4,s*.06));
+  float ca=mix(.30,pow(smoothstep(.35,.95,a),2.2)*1.5+pow(smoothstep(.35,.95,b),2.5)*.9,near),st=pow(smoothstep(.45,.90,ln),2.)*(.25+.75*near),ring=mix(.12,pow(.5+.5*cos(s*1.5),16.),near);
+  vec3 c=mix(vec3(.003,.022,.12),vec3(.012,.15,.50),smoothstep(.3,.7,sw))+vec3(.18,.62,1.)*(ca*.85+ring*.20)+vec3(.55,.82,1.)*st*.6;
+  /* seen from outside it is a glass pipe: faint face on, bright along its edges */
+  edge*=edge*edge;c=mix(c,c*.7+vec3(.25,.62,1.)*edge*1.5,back);float fade=smoothstep(${(WAY.z * WAY.k ** (WAY.n - 1)).toFixed(1)},19.,z);
+  return vec4(c*(.25+.75*far),clamp(.22+.36*ca+.20*st+.12*ring+back*edge*.3,0.,.85)*fade);}
+vec3 warp(vec2 p){vec2 v=rot(uRun.y)*p*.75,q0=vec2(0.);float z=${WAY.z.toFixed(2)},z0=0.,T=1.,D0=-1.;vec3 c=vec3(0.);
+  /* each step is a straight piece of pipe, met exactly: the ray can leave it, enter it, or pass right through */
+  for(int i=0;i<${WAY.n};i++){vec2 q=v*z-uWay[i];float D=dot(q,q)-1.;
+    /* both ends inside: nothing to meet, and that is most steps */
+    if(max(D,D0)>0.){vec2 e=q-q0;float a=dot(e,e),b=dot(q0,e),h=b*b-a*D0;if(h>0.){float r=sqrt(h),edge=1.-h/a;for(int k=0;k<2;k++){float f=(-b+(k==0?-r:r))/a;if(f>0.&&f<=1.){vec4 w=wall(normalize(q0+e*f),mix(z0,z,f),k==0?1.:0.,edge);c+=T*w.rgb*(k==0?w.a*1.6:1.)*smoothstep(0.,.1,w.a);T*=1.-w.a;}}if(T<.05)break;}}
+    D0=D;q0=q;z0=z;z*=${WAY.k};}
+  /* the light at the far end, dimmed by every wall in front of it */
+  float l=length(v-uWay[${WAY.light}]/${(WAY.z * WAY.k ** WAY.light).toFixed(3)});return c+vec3(.75,.93,1.)*(exp(-l*9.)*1.5+exp(-l*3.2)*.22)*(.12+.88*T);}`,
     },
 
     {

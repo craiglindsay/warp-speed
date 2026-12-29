@@ -1363,7 +1363,7 @@
       gl.disable(gl.BLEND);
     }
 
-    function drawWarp(w, t, age, hue, seed, fl) {
+    function drawWarp(w, t, age, hue, seed, fl, bend = 1) {
       const tw = fl ? [fl.tw, fl.roll] : [0, 0],
         v = fl ? fl.v : 1;
       into(T.warp);
@@ -1378,6 +1378,7 @@
         uSeed: seed,
         uTw: tw,
         uNoise: noise,
+        ...(w.path ? w.path(t, age, seed, bend) : {}),
       });
       full();
       const k = w.trail;
@@ -1459,7 +1460,7 @@
       } else st = [3.2 * Math.pow(u, 2.3), 3.2 * Math.pow(Math.max(0, u - 0.2), 2.3)];
       const fo = focusOf(s.warp, s.wt);
       drawLocation(s.world, s.lt, s.travel, st, s.sway, fo);
-      drawWarp(s.warp, s.wt, s.age, s.hue, s.seed, s.fl);
+      drawWarp(s.warp, s.wt, s.age, s.hue, s.seed, s.fl, ex ? smooth(0.5, 0, u) : 1);
       into(T.mix);
       const tr = TR[s.trans];
       use(P.mix, {

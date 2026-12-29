@@ -65,6 +65,19 @@ test('a Dyson shell always has light shafts', () => {
   for (let seed = 1; seed <= 40; seed++) assert.equal(WORLDGEN.generate(seed, 'dyson').rays, 1);
 });
 
+test('Event stream flies one speed and is straight at both ends of the jump', () => {
+  const { path } = WARPS.find((w) => w.id === 'eventstream');
+  assert.ok(path(9, 6, 3, 0).uWay.every((x) => Math.abs(x) < 1e-6));
+  assert.ok(
+    path(1, 0, 3, 1)
+      .uWay.slice(0, 20)
+      .every((x) => Math.abs(x) < 1e-3),
+  );
+  assert.ok(path(15, 10, 3, 1).uWay.some((x) => Math.abs(x) > 1));
+  const run = (t) => path(t, t, 3, 1).uRun[0];
+  assert.ok(Math.abs(run(8) - run(7) - (run(20) - run(19))) < 1e-9);
+});
+
 test('the adapted work keeps its licence and its credit', () => {
   const shaders = exportAll()['shaders.mjs'];
   assert.match(shaders, /Copyright \(c\) 2026 ckorhonen/);
