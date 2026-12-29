@@ -1613,6 +1613,14 @@
         }
       } else if (st.phase === 'warp') st.cut = true;
     }
+    /* end a jump without the motion: cut to black, then fade in the place it left, or the one it was going to */
+    function land() {
+      if (st.phase === 'warp') go('fadeWait');
+      else if (st.phase === 'enter' || st.phase === 'exit') {
+        st.since = 20;
+        go('fadeIn');
+      }
+    }
     const locReady = () =>
       [
         P.skyDraw,
@@ -1823,6 +1831,7 @@
       gpu,
       soft,
       engage,
+      land,
       draw,
       progs,
       ready,

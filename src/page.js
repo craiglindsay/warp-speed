@@ -96,6 +96,7 @@
   };
   const motion = (v) => {
     E.cfg.reduce = v;
+    if (v) E.land();
     $('tm').setAttribute('aria-pressed', v);
     const s = E.st;
     if (s.phase === 'enter' || s.phase === 'exit') s.phase = 'loc';
